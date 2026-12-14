@@ -19,12 +19,17 @@ function linkHash({ page = "", frame = "", section = "" } = {}) {
   return parts.length ? `#${parts.join("&")}` : "";
 }
 
-// The frame file a link names: exact, or without ".html", in any case. null when there's none.
+// The frame file a link names: exact, or without ".html", in any case, or by its short id, the start of the name up to
+// a "-" ("log-r1" for log-r1-rotas.html) when only one file starts so. null when there's none.
 function findFrame(files, name) {
   const want = String(name || "").trim();
   if (!want) return null;
   const full = /\.html$/i.test(want) ? want : `${want}.html`;
-  return files.find((f) => f === want || f === full) || files.find((f) => f.toLowerCase() === full.toLowerCase()) || null;
+  const named = files.find((f) => f === want || f === full) || files.find((f) => f.toLowerCase() === full.toLowerCase());
+  if (named) return named;
+  const id = `${want.replace(/\.html$/i, "").toLowerCase()}-`;
+  const byId = files.filter((f) => f.toLowerCase().startsWith(id));
+  return byId.length === 1 ? byId[0] : null;
 }
 
 // The section a link names, as its index in the sections list, or -1: its title (case-insensitive), then its number

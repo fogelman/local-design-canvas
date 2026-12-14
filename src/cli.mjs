@@ -78,7 +78,7 @@ Files in the canvas dir: *.html frames · canvas.json positions · comments.json
 Pages: each subfolder with html (or a canvas.json) is another page with its own files; ids print as page/c1.
 Design system: a project may put its own stylesheet at <dir>/_ds/ds.css; \`canvas new\` links it.
 Frame size: <meta name="canvas:size" content="390x844"> in the html head.
-Deep links: <url>#page=<page>&frame=<file> or &section=<title|n>. A frame with or without .html; a section by title
+Deep links: <url>#page=<page>&frame=<file> or &section=<title|n>. A frame with or without .html, or by its short id (log-r1 for log-r1-rotas.html); a section by title
 (any case, exact, then the first that starts with it) or number (1 = first in canvas.json). No page = the first page.`;
 
 const args = process.argv.slice(2);

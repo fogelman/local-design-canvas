@@ -30,7 +30,7 @@ test("findFrame: the exact file, or the name without .html, in any case", () => 
   assert.equal(findFrame(files, "log-r1-rotas"), "log-r1-rotas.html");
   assert.equal(findFrame(files, "ticket"), "Ticket.html");
   assert.equal(findFrame(files, "INBOX.HTML"), "inbox.html");
-  assert.equal(findFrame(files, "log-r1"), null, "no partial names: a frame link is exact");
+  assert.equal(findFrame(files, "log-r"), null, "no partial names: only a whole short id (up to a dash)");
   assert.equal(findFrame(files, ""), null);
 });
 
@@ -76,4 +76,12 @@ test("viewFor: centred at the largest zoom that fits, capped; too big for the mi
   // a tall screen: held at the minimum, its top under the toolbar
   const tall = viewFor({ x: 100, y: 500, w: 390, h: 4000 }, 1440, 900, 0.5, 1);
   assert.deepEqual(tall, { x: (1440 - 195) / 2 - 50, y: 90 - 250, k: 0.5 });
+});
+
+test("findFrame: a frame by its short id, the start of its name up to a dash, when it is the only one", () => {
+  const files = ["log-r1-rotas.html", "log-r1b-rotas-vazias.html", "nav-g1-calendario-dia.html", "nav-g1-x.html"];
+  assert.equal(findFrame(files, "log-r1"), "log-r1-rotas.html");
+  assert.equal(findFrame(files, "LOG-R1B"), "log-r1b-rotas-vazias.html");
+  assert.equal(findFrame(files, "nav-g1"), null); // two frames start with nav-g1-
+  assert.equal(findFrame(files, "log-r"), null); // not a whole id
 });
