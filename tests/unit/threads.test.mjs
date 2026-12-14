@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { addThread, answer, updateThread, waiting, claimed, queued, claim, splitId, waitForQueue } from "../../src/threads.mjs";
+import { addThread, linkAnchor, answer, updateThread, waiting, claimed, queued, claim, splitId, waitForQueue } from "../../src/threads.mjs";
 import { pages, pageDir, state, threadsOf } from "../../src/store.mjs";
 import { findCanvases, sessionNote } from "../../src/hook.mjs";
 import { makeCanvas, cleanup, page } from "../helpers.mjs";
@@ -30,6 +30,24 @@ test("tagging is skipped when the source no longer mirrors the page, inside comp
     const generated = addThread(path.join(dir, "gen"), { frame: "b.html", sel: "p", body: "m", anchor: { tag: "p", tagIndex: 0, tagCount: 1 } });
     assert.equal(generated.sel, "p");
     assert.ok(!fs.readFileSync(path.join(dir, "gen/b.html"), "utf8").includes("data-cid"));
+  } finally { cleanup(dir); }
+});
+
+test("linkAnchor: a link to an element uses the comment anchor, tagging it e1, e2… so thread ids are untouched", () => {
+  const dir = makeCanvas({ "a.html": page("A", `<main><h1>Title</h1><button>Go</button><button>Stop</button></main>`), "gen/canvas.json": { source: "built" }, "gen/b.html": page("B", "<p>y</p>") });
+  const btn = (i) => ({ frame: "a.html", sel: `main > button:nth-of-type(${i + 1})`, anchor: { tag: "button", tagIndex: i, tagCount: 2 } });
+  try {
+    assert.equal(linkAnchor(dir, btn(0)), "e1");
+    assert.equal(linkAnchor(dir, { ...btn(0), anchor: { cid: "e1" } }), "e1", "an element with an anchor keeps it");
+    assert.equal(linkAnchor(dir, btn(1)), "e2");
+    assert.match(fs.readFileSync(path.join(dir, "a.html"), "utf8"), /<button data-cid="e1">Go<\/button><button data-cid="e2">Stop/);
+    const t = addThread(dir, { frame: "a.html", sel: "main > button:nth-of-type(2)", body: "red?", anchor: { cid: "e2" } });
+    assert.equal(t.id, "c1", "thread numbering is unaffected");
+    assert.equal(t.sel, `[data-cid="e2"]`, "a comment on a linked element shares its anchor");
+    assert.equal(linkAnchor(dir, { frame: "a.html", sel: "h1", anchor: { tag: "h1", tagIndex: 0, tagCount: 1 }, ds: "atoms/title#1" }), "h1", "inside a component: its selector, as a comment");
+    assert.equal(linkAnchor(path.join(dir, "gen"), { frame: "b.html", sel: "p", anchor: { tag: "p", tagIndex: 0, tagCount: 1 } }), "p", "generated page: its selector, as a comment");
+    assert.ok(!fs.readFileSync(path.join(dir, "gen/b.html"), "utf8").includes("data-cid"));
+    assert.throws(() => linkAnchor(dir, { frame: "../x.html", sel: "p" }), /no element/);
   } finally { cleanup(dir); }
 });
 

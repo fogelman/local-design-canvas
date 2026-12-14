@@ -32,6 +32,28 @@ export function tagElement(dir, frame, { tag, tagIndex, tagCount }, cid) {
   return cid;
 }
 
+// May a comment (or a link) tag its element in the frame's source? Not when a unique id already names it, and not on
+// generated pages: a rebuild overwrites their files. (Inside a component there's no anchor to tag: callers drop it.)
+const taggable = (dir, sel, anchor) => !!anchor && !String(sel || "").startsWith("#") && !readJSON(path.join(dir, LAYOUT), {}).source;
+
+// The anchor a link to an element names (#frame=…&el=…): the same data-cid comments use. One the element already has
+// (from a comment, or an earlier link) is reused; otherwise it's tagged now, through tagElement() like a comment, as
+// e1, e2…: numbered per frame from the file, so link anchors never take an id comments.json will give a thread.
+// Where a comment couldn't tag (inside a component, a generated page, a source that no longer mirrors the page),
+// the link names the element as such a comment does: by its selector.
+export function linkAnchor(dir, { frame, sel, anchor, ds }) {
+  if (typeof frame !== "string" || path.basename(frame) !== frame || !frame.endsWith(".html") || !sel) throw new Error("no element to link to");
+  if (ds) anchor = null;
+  if (anchor?.cid) return anchor.cid;
+  const file = path.join(dir, frame);
+  if (taggable(dir, sel, anchor) && fs.existsSync(file)) {
+    const used = [...fs.readFileSync(file, "utf8").matchAll(/data-cid="e(\d+)"/g)].map((m) => +m[1]);
+    const cid = tagElement(dir, frame, anchor, `e${1 + Math.max(0, ...used)}`);
+    if (cid) return cid;
+  }
+  return sel;
+}
+
 // ---------- images in comments ----------
 // Images people paste or attach (and Claude attaches with `canvas reply --image`) are saved next to the page's
 // comments, in .comment-images/, named by their content. A dot folder: it isn't a page, doesn't reload screens
@@ -75,7 +97,7 @@ export const addThread = (dir, input) => editThreads(dir, (data) => {
   const path_ = sel;
   if (ds) anchor = null; // inside a component: the element isn't in the frame's source, so there's nothing to tag
   if (anchor?.cid) sel = `[data-cid="${anchor.cid}"]`;
-  else if (anchor && !String(sel || "").startsWith("#") && !readJSON(path.join(dir, LAYOUT), {}).source) { // generated pages: don't tag files a rebuild overwrites
+  else if (taggable(dir, sel, anchor)) {
     try { const cid = tagElement(dir, frame, anchor, id); if (cid) sel = `[data-cid="${cid}"]`; } catch {}
   }
   const t = { id, frame, sel, ...(sel !== path_ && { alt: path_ }), ...(ds && { ds }), text, x, y, ex, ey, status: "open", msgs: [msg] };

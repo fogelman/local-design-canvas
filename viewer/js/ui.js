@@ -91,27 +91,75 @@ async function copyLink(to) {
   try { await navigator.clipboard.writeText(url); Pill.toast("Link copied"); } catch { Pill.toast("Could not copy link", "error"); }
 }
 const pageHash = () => linkHash({ page: PAGE }) || location.pathname;
-// Moves the view to the frame (centred at a readable zoom, selected and live) or the section (its title and row,
-// the whole row when it fits at a zoom that keeps frame names) the link names. Unknown: says so, the view stays.
+// Moves the view to what the link names. A frame alone: centred at a readable zoom, selected and live. A frame with
+// an element, or a thread: the whole frame fitted in the window, live, and the element outlined a moment (a thread
+// also opens). A section: its title and row, the whole row when it fits at a zoom that keeps frame names.
+// Unknown: says so, and the view stays (an unknown element still shows its frame).
 function goTo(link) {
+  if (link.thread) return goToThread(link.thread);
   if (link.frame) {
     const f = frames.get(findFrame([...frames.keys()], link.frame));
     if (!f) { Pill.toast(`No frame "${link.frame}" on this page`, "error"); return false; }
-    pan = viewFor({ x: f.x, y: f.y - 30, w: f.w, h: f.h + 30 }, innerWidth, innerHeight, 0.5, 1); // 30: its name above it
-    apply();
+    if (link.el) fitFrame(f);
+    else { pan = viewFor({ x: f.x, y: f.y - 30, w: f.w, h: f.h + 30 }, innerWidth, innerHeight, 0.5, 1); apply(); } // 30: its name above it
     select(f.file);
+    if (link.el) markWhenLive(f, (doc) => findElement(doc, link.el), `No element "${link.el}" in ${f.file}`);
     return true;
   }
+  if (link.el) { Pill.toast("A link to an element names its frame too (frame=…)", "error"); return false; }
   const i = findSection(SECTIONS, link.section);
   if (i < 0) { Pill.toast(`No section "${link.section}" on this page`, "error"); return false; }
   pan = viewFor(sectionRect(SECTIONS, i, [...frames.values()]), innerWidth, innerHeight, 0.2, 1); // 0.2: frame names still show
   apply();
   return true;
 }
-// Follows the frame or section in an address; true when the view moved. Then the address keeps only the page, so the
+const fitFrame = (f) => { pan = viewFor({ x: f.x, y: f.y - 30, w: f.w, h: f.h + 30 }, innerWidth, innerHeight, 0.02, 1); apply(); };
+function goToThread(id) {
+  const t = threads.find((x) => x.id === id), f = t?.frame && frames.get(t.frame);
+  if (!t) { Pill.toast(`No thread "${id}" on this page`, "error"); return false; }
+  if (!f) { openThreadById(t.id, true); return true; } // a comment on the canvas itself
+  fitFrame(f);
+  focusFrame(f);
+  openThreadById(t.id);
+  markWhenLive(f, (doc) => threadEl(doc, t));
+  return true;
+}
+// Once the frame's live page has loaded: its element, scrolled into the frame if it's outside, outlined like comment
+// mode's hover for a couple of seconds or until the next click. `missing`: what to say when there's no such element.
+let markT = null;
+async function markWhenLive(f, find, missing) {
+  const doc = await whenLive(f), el = doc && find(doc);
+  if (!el) { if (missing) Pill.toast(missing, "error"); return; }
+  let r = el.getBoundingClientRect();
+  if (r.bottom < 0 || r.right < 0 || r.top > f.h || r.left > f.w) { el.scrollIntoView({ block: "center", inline: "nearest" }); r = el.getBoundingClientRect(); }
+  const m = $("#mark");
+  Object.assign(m.style, { left: `${f.x + r.left}px`, top: `${f.y + r.top}px`, width: `${r.width}px`, height: `${r.height}px` });
+  m.dataset.ds = el.closest("[data-ds]")?.dataset.ds || "";
+  m.classList.add("on");
+  renderPins(); // a thread's pin moves onto the live element
+  clearTimeout(markT);
+  markT = setTimeout(unmark, 2500);
+}
+function unmark() { clearTimeout(markT); $("#mark").classList.remove("on"); }
+addEventListener("pointerdown", unmark, true);
+// The frame's live document once it has loaded and painted (it's mounted: selected or its thread open), or null.
+function whenLive(f, ms = 10000) {
+  const end = Date.now() + ms;
+  return new Promise((resolve) => {
+    const check = () => {
+      if (frames.get(f.file) !== f) return resolve(null);
+      const doc = f.el.classList.contains("loaded") && docOf(f);
+      if (doc && doc.readyState === "complete") return resolve(doc);
+      if (Date.now() > end) return resolve(null);
+      setTimeout(check, 100);
+    };
+    check();
+  });
+}
+// Follows the thread, frame or section in an address; true when the view moved. Then the address keeps only the page, so the
 // same link followed again moves there again, and a reload comes back to where the person is rather than the link.
 function followLink(link) {
-  if (!link.frame && !link.section) return false;
+  if (!link.frame && !link.section && !link.thread && !link.el) return false;
   const went = goTo(link);
   history.replaceState(null, "", pageHash());
   return went;

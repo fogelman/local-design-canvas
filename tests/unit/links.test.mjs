@@ -2,13 +2,19 @@
 // section a link names, and the view it opens.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parseHash, linkHash, findFrame, findSection, sectionRect, viewFor } from "../../src/links.mjs";
+import { parseHash, threadRef, linkHash, findFrame, findSection, sectionRect, viewFor, dsRef, dsMatches } from "../../src/links.mjs";
 
-test("parseHash reads page, frame and section, decoded; anything else is ignored", () => {
-  assert.deepEqual(parseHash(""), { page: "", frame: "", section: "" });
-  assert.deepEqual(parseHash("#page=02b-logistica"), { page: "02b-logistica", frame: "", section: "" });
-  assert.deepEqual(parseHash("#page=02b-logistica&frame=log-r1-rotas.html"), { page: "02b-logistica", frame: "log-r1-rotas.html", section: "" });
-  assert.deepEqual(parseHash("page=a&section=Rotas%3A%20as%20rotas%20do%20dia&x=1&live"), { page: "a", frame: "", section: "Rotas: as rotas do dia" });
+const none = { page: "", frame: "", el: "", section: "", thread: "" };
+
+test("parseHash reads page, frame, el, section and thread, decoded; anything else is ignored", () => {
+  assert.deepEqual(parseHash(""), none);
+  assert.deepEqual(parseHash("#page=02b-logistica"), { ...none, page: "02b-logistica" });
+  assert.deepEqual(parseHash("#page=02b-logistica&frame=log-r1-rotas.html"), { ...none, page: "02b-logistica", frame: "log-r1-rotas.html" });
+  assert.deepEqual(parseHash("page=a&section=Rotas%3A%20as%20rotas%20do%20dia&x=1&live"), { ...none, page: "a", section: "Rotas: as rotas do dia" });
+  assert.deepEqual(parseHash("#page=m&frame=ent-p4b&el=organisms%2Fmodal-shell%231"), { ...none, page: "m", frame: "ent-p4b", el: "organisms/modal-shell#1" });
+  assert.deepEqual(parseHash("#page=m&thread=c166"), { ...none, page: "m", thread: "c166" });
+  assert.deepEqual(parseHash("#thread=02b-logistica%2Fc166"), { ...none, page: "02b-logistica", thread: "c166" }, "a thread id as comments print it carries its page");
+  assert.deepEqual(parseHash("#page=x&thread=m/166"), { ...none, page: "m", thread: "c166" }, "the thread's page wins; a bare number is a thread number");
   assert.equal(parseHash("#section=100%").section, "100%", "a stray % (hand-typed) is kept as is");
   assert.equal(parseHash("#frame=a.html&frame=b.html").frame, "b.html");
 });
@@ -19,7 +25,9 @@ test("linkHash writes what parseHash reads, and nothing for the first page with 
   assert.equal(linkHash({ page: "m" }), "#page=m");
   assert.equal(linkHash({ frame: "a.html" }), "#frame=a.html");
   assert.equal(linkHash({ page: "02b", section: "Rotas: as rotas & dia" }), "#page=02b&section=Rotas%3A%20as%20rotas%20%26%20dia");
-  for (const to of [{ page: "p q", frame: "x+y.html", section: "" }, { page: "", frame: "", section: "A & B = C #1" }]) {
+  assert.equal(linkHash({ page: "m", frame: "a.html", el: "e3" }), "#page=m&frame=a.html&el=e3");
+  assert.equal(linkHash({ page: "m", thread: "c2" }), "#page=m&thread=c2");
+  for (const to of [{ ...none, page: "p q", frame: "x+y.html", el: "div.a > p:nth-of-type(2)" }, { ...none, section: "A & B = C #1" }, { ...none, page: "m", thread: "c9" }]) {
     assert.deepEqual(parseHash(linkHash(to)), to);
   }
 });
@@ -84,4 +92,24 @@ test("findFrame: a frame by its short id, the start of its name up to a dash, wh
   assert.equal(findFrame(files, "LOG-R1B"), "log-r1b-rotas-vazias.html");
   assert.equal(findFrame(files, "nav-g1"), null); // two frames start with nav-g1-
   assert.equal(findFrame(files, "log-r"), null); // not a whole id
+});
+
+test("threadRef: a thread id with or without its page, and a bare number", () => {
+  assert.deepEqual(threadRef("c12"), { page: "", id: "c12" });
+  assert.deepEqual(threadRef("12"), { page: "", id: "c12" });
+  assert.deepEqual(threadRef("checkout/c3"), { page: "checkout", id: "c3" });
+});
+
+test("dsRef and dsMatches: a component as comments print it, its last step alone, #1 by default", () => {
+  assert.deepEqual(dsRef("organisms/modal-shell › molecules/dropzone#2"), { chain: ["organisms/modal-shell", "molecules/dropzone"], nth: 2 });
+  assert.deepEqual(dsRef("molecules/dropzone"), { chain: ["molecules/dropzone"], nth: 1 });
+  for (const no of ["c166", "e3", "#main", "main > div.x", "dropzone", "", "atoms/button#0"]) assert.equal(dsRef(no), null, no);
+  const path = "organisms/modal-shell › molecules/dropzone#1";
+  assert.ok(dsMatches(path, path));
+  assert.ok(dsMatches(path, "molecules/dropzone#1"));
+  assert.ok(dsMatches(path, "molecules/dropzone"));
+  assert.ok(!dsMatches(path, "molecules/dropzone#2"), "another use");
+  assert.ok(!dsMatches(path, "organisms/modal-shell#1"), "the outer component isn't this one");
+  assert.ok(!dsMatches(path, "templates/page › organisms/modal-shell › molecules/dropzone#1"), "inside more than it is");
+  assert.ok(!dsMatches("molecules/dropzone#1", "organisms/other › molecules/dropzone#1"));
 });

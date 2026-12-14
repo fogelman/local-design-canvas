@@ -1,21 +1,28 @@
-// Deep links: #page=<page>&frame=<file> or #page=<page>&section=<title or n>.
+// Deep links: #page=<page>&frame=<file>[&el=<anchor>], #page=<page>&section=<title or n>, or #page=<page>&thread=<id>.
 // Pure functions, shared by the viewer (a classic script, loaded before core.js) and by the CLI and tests (src/links.mjs
 // runs this same file), so both read and write links the same way.
 
-// "#page=a&frame=b.html" → { page, frame, section } ("" for what's missing). Unknown keys are ignored.
+// "#page=a&frame=b.html" → { page, frame, el, section, thread } ("" for what's missing). Unknown keys are ignored.
+// A thread may carry its page as comments print it ("m/c2"), and a bare number is a thread's ("166" → "c166").
 function parseHash(hash) {
-  const out = { page: "", frame: "", section: "" };
+  const out = { page: "", frame: "", el: "", section: "", thread: "" };
   for (const part of String(hash || "").replace(/^#/, "").split("&")) {
     const i = part.indexOf("="), key = part.slice(0, i);
     if (i < 0 || !Object.hasOwn(out, key)) continue;
     const v = part.slice(i + 1);
     try { out[key] = decodeURIComponent(v); } catch { out[key] = v; } // a stray % in a hand-typed link
   }
+  if (out.thread) { const t = threadRef(out.thread); out.thread = t.id; if (t.page) out.page = t.page; }
   return out;
 }
-// { page, frame, section } → "#page=…&frame=…" ("" when there's nothing to say: the first page, nowhere in it)
-function linkHash({ page = "", frame = "", section = "" } = {}) {
-  const parts = Object.entries({ page, frame, section }).filter(([, v]) => v !== "" && v != null).map(([k, v]) => `${k}=${encodeURIComponent(v)}`);
+// "m/c2" → { page: "m", id: "c2" }; "c2" and "2" → { page: "", id: "c2" }
+function threadRef(s) {
+  const v = String(s ?? "").trim(), i = v.lastIndexOf("/"), id = v.slice(i + 1);
+  return { page: i < 0 ? "" : v.slice(0, i), id: /^\d+$/.test(id) ? `c${id}` : id };
+}
+// { page, frame, el, section, thread } → "#page=…&frame=…" ("" when there's nothing to say: the first page, nowhere in it)
+function linkHash({ page = "", frame = "", el = "", section = "", thread = "" } = {}) {
+  const parts = Object.entries({ page, frame, el, section, thread }).filter(([, v]) => v !== "" && v != null).map(([k, v]) => `${k}=${encodeURIComponent(v)}`);
   return parts.length ? `#${parts.join("&")}` : "";
 }
 
@@ -67,4 +74,21 @@ function viewFor(r, vw, vh, min = 0.03, max = 1) {
   const x = r.w * k <= room.w ? (vw - r.w * k) / 2 - r.x * k : 80 - r.x * k;
   const y = r.h * k <= room.h ? (vh - r.h * k) / 2 - r.y * k + 10 : 90 - r.y * k;
   return { x, y, k };
+}
+
+// A component as comments print it, "organisms/modal-shell › molecules/dropzone#1" (outermost first; # = which use
+// of the innermost in the page, 1 when left out) → { chain, nth }, or null when it isn't one ("c12", "#id", "div > p").
+function dsRef(s) {
+  const steps = String(s ?? "").split("›").map((x) => x.trim());
+  const m = steps.pop().match(/^(.*?)(?:#(\d+))?$/);
+  const chain = [...steps, m[1]];
+  return chain.every((c) => /^[\w-]+(\/[\w-]+)+$/.test(c)) && +(m[2] || 1) >= 1 ? { chain, nth: +(m[2] || 1) } : null;
+}
+// Does a component's full path (as dsPath() gives it) match what a link names: the same use of the same innermost
+// component, inside at least the components the link lists? "molecules/dropzone#1" matches
+// "organisms/modal-shell › molecules/dropzone#1".
+function dsMatches(path, want) {
+  const p = dsRef(path), w = dsRef(want);
+  if (!p || !w || p.nth !== w.nth || w.chain.length > p.chain.length) return false;
+  return w.chain.every((c, i) => c === p.chain[p.chain.length - w.chain.length + i]);
 }

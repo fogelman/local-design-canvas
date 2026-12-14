@@ -6,7 +6,7 @@ import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 import { LAYOUT, assetsVersion, fileVersion, me, pageDir, pages, readJSON, state, writeJSON } from "./store.mjs";
-import { MAX_IMAGE, addThread, deleteThread, message, saveImage, updateThread } from "./threads.mjs";
+import { MAX_IMAGE, addThread, deleteThread, linkAnchor, message, saveImage, updateThread } from "./threads.mjs";
 import { expandFile } from "./components.mjs";
 import { watchTree } from "./watch.mjs";
 import { register } from "./registry.mjs";
@@ -133,6 +133,7 @@ export function serve(dir, port, link = "") {
         return json({ ok: true });
       }
       if (p === "/_api/threads" && req.method === "POST") return json(addThread(base, await body(req)));
+      if (p === "/_api/anchor" && req.method === "POST") return json({ el: linkAnchor(base, await body(req)) }); // a link to an element
       if (p === "/_api/images" && req.method === "POST") return json({ path: saveImage(base, await rawBody(req, MAX_IMAGE)) });
       const m = p.match(/^\/_api\/threads\/([\w-]+)\/(reply|status|move|delete)$/);
       if (m && req.method === "POST") {

@@ -59,10 +59,10 @@ const HELP = `canvas — offline design canvas with comment threads
 
   canvas create <dir>                   make <dir> a canvas (creates the folder and canvas.json; doesn't serve it)
   canvas open [dir] [--port N] [--no-open]   serve an existing canvas folder (every *.html = a frame)
-      [--page p] [--frame f | --section s]   …and open the viewer on that frame or section (--no-open: print its URL)
+      [--page p] [--frame f [--el id] | --section s | --thread id]   …and open the viewer there (--no-open: print its URL)
   canvas [dir]                          short for \`canvas open [dir]\`
   canvas list [--json]                  canvases being served right now: url, folder, comments waiting on Claude
-  canvas link <frame|section> [--page p] [--dir d]   URL that opens the running viewer on that frame or section
+  canvas link <thread|frame|section> [--el id] [--page p] [--dir d]   URL that opens the running viewer there
   canvas new <name> [WxH] [--dir d]     create <name>.html (default 1280x800; 390x844 for mobile)
   canvas comments [--open|--all] [--dir d]   threads waiting on Claude (default) · all open · everything
   canvas watch [on|off] [--dir d]        should Claude answer comments as they arrive? (asked once per canvas)
@@ -78,8 +78,11 @@ Files in the canvas dir: *.html frames · canvas.json positions · comments.json
 Pages: each subfolder with html (or a canvas.json) is another page with its own files; ids print as page/c1.
 Design system: a project may put its own stylesheet at <dir>/_ds/ds.css; \`canvas new\` links it.
 Frame size: <meta name="canvas:size" content="390x844"> in the html head.
-Deep links: <url>#page=<page>&frame=<file> or &section=<title|n>. A frame with or without .html, or by its short id (log-r1 for log-r1-rotas.html); a section by title
-(any case, exact, then the first that starts with it) or number (1 = first in canvas.json). No page = the first page.`;
+Deep links: <url>#page=<page>&frame=<file>[&el=<id>] · thread=<id> (or thread=<page>/cN) · section=<title|n>.
+  frame: the file, with or without .html, or its short id (log-r1 for log-r1-rotas.html). No page = the first page.
+  section: its title (any case: exact, then the first that starts with it) or number (1 = first in canvas.json).
+  el: an element's data-cid anchor (comment mode's "Copy link to element" makes one, as a comment does), or a
+  component path as comments print it (molecules/dropzone#1), an id or a selector. thread and el fit the frame.`;
 
 const args = process.argv.slice(2);
 const cmd = args[0];
@@ -96,15 +99,15 @@ else if (cmd === "list" || cmd === "ls") {
     for (const e of list) console.log(`${e.url.padEnd(w)}  ${e.dir}${e.waiting ? `  (${e.waiting} waiting on Claude)` : ""}`);
   }
 } else if (cmd === "link") {
-  // The URL of this canvas's running server, opened on a frame or section. --dir may also be a page's folder.
-  const pageFlag = flag(args, "--page"), target = args[1];
-  if (!target) { console.error("usage: canvas link <frame|section> [--page p] [--dir d]"); process.exit(1); }
+  // The URL of this canvas's running server, opened on a thread, frame (element) or section. --dir may also be a page's folder.
+  const pageFlag = flag(args, "--page"), el = flag(args, "--el"), target = args[1];
+  if (!target || el === true) { console.error("usage: canvas link <thread|frame|section> [--el id] [--page p] [--dir d]"); process.exit(1); }
   let dir = dirOf(dirFlag), page = typeof pageFlag === "string" ? pageFlag : "";
   const list = running();
   let srv = list.find((e) => e.dir === dir);
   if (!srv && !page) { srv = list.find((e) => e.dir === path.dirname(dir)); if (srv) { page = path.basename(dir); dir = srv.dir; } }
   try {
-    const hash = deepLink(dir, findPage(dir, page), { target });
+    const hash = deepLink(dir, findPage(dir, page), { target, el });
     if (!srv) { console.error(`${dir} isn't being served. Start it with \`canvas open ${dir} --no-open\`, then run this again`); process.exit(1); }
     console.log(`${srv.url}${hash}`);
   } catch (e) { console.error(e.message); process.exit(1); }
@@ -189,7 +192,7 @@ else if (cmd === "list" || cmd === "ls") {
 } else {
   // `canvas open [dir]`, or the short form `canvas [dir]`. Never creates folders: a typo or a mistyped command shouldn't make a canvas.
   const port = +(flag(args, "--port") || 4747);
-  const to = { page: flag(args, "--page"), frame: flag(args, "--frame"), section: flag(args, "--section") };
+  const to = { page: flag(args, "--page"), frame: flag(args, "--frame"), section: flag(args, "--section"), thread: flag(args, "--thread"), el: flag(args, "--el") };
   let link = flag(args, "--link"); // the worker gets the link worked out below
   const rest = (cmd === "open" ? args.slice(1) : args).filter((a) => !a.startsWith("--"));
   const target = typeof dirFlag === "string" ? dirFlag : rest[0] || ".";
@@ -199,11 +202,11 @@ else if (cmd === "list" || cmd === "ls") {
     console.error(`no canvas folder at ${dir}${hint}\n  create one with: canvas create ${target}`);
     process.exit(1);
   }
-  if (!process.env.CANVAS_WORKER && (to.frame || to.section || to.page)) {
-    if ([to.page, to.frame, to.section].includes(true)) { console.error("usage: canvas open [dir] [--page p] [--frame f | --section s]"); process.exit(1); }
+  if (!process.env.CANVAS_WORKER && Object.values(to).some(Boolean)) {
+    if (Object.values(to).includes(true) || (to.el && !to.frame)) { console.error("usage: canvas open [dir] [--page p] [--frame f [--el id] | --section s | --thread id]"); process.exit(1); }
     try {
       const page = findPage(dir, to.page);
-      link = to.frame || to.section ? deepLink(dir, page, to) : linkHash({ page });
+      link = to.frame || to.section || to.thread ? deepLink(dir, page, to) : linkHash({ page });
     } catch (e) { console.error(e.message); process.exit(1); }
   }
   if (process.env.CANVAS_WORKER) { serve(dir, port, typeof link === "string" ? link : ""); process.on("disconnect", () => process.exit(0)); } // the server, under `canvas open`

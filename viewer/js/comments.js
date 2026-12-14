@@ -26,6 +26,22 @@ function dsPath(el, doc) {
   return chain.map((n) => n.dataset.ds).join(" › ") + `#${nth}`;
 }
 
+// The element an el= link names in a live page. First its anchor, the data-cid comments (and links) tag elements
+// with; then, for links written by hand, a component as comments print it (dsRef), an id attribute, or a selector
+// (what a comment keeps where it can't tag, such as on generated pages).
+function findElement(doc, want) {
+  want = String(want ?? "").trim();
+  if (!doc || !want) return null;
+  const q = (s) => { try { return doc.querySelector(s); } catch { return null; } };
+  const byCid = q(`[data-cid="${CSS.escape(want)}"]`);
+  if (byCid) return byCid;
+  const ref = dsRef(want);
+  if (ref) { const el = doc.querySelectorAll(`[data-ds="${CSS.escape(ref.chain.at(-1))}"]`)[ref.nth - 1]; return el && dsMatches(dsPath(el, doc), want) ? el : null; }
+  return doc.getElementById(want) || q(want);
+}
+// A thread's element in a live page: its selector, or the css path kept as a fallback when the selector is an anchor
+const threadEl = (doc, t) => { try { return (t.sel && doc.querySelector(t.sel)) || (t.alt && doc.querySelector(t.alt)) || null; } catch { return null; } };
+
 // Zones: where each element of a page sits, with the anchor a comment on it gets (as anchorAt() builds it from the
 // live page). Recorded with a screen's picture, so comment mode outlines elements and attaches comments on a
 // picture without loading the page. Built in one pass that carries paths, components, clipping and layers down.
@@ -183,8 +199,7 @@ function pinPos(t) {
   const doc = docOf(f), win = f.iframe?.contentWindow, sc = win ? { x: win.scrollX, y: win.scrollY } : f.scroll || { x: 0, y: 0 };
   let px = t.x - sc.x, py = t.y - sc.y;
   if (doc && t.sel) {
-    let el = null;
-    try { el = doc.querySelector(t.sel) || (t.alt && doc.querySelector(t.alt)); } catch {}
+    const el = threadEl(doc, t);
     if (el) { const r = el.getBoundingClientRect(); px = r.left + (t.ex ?? 0.5) * r.width; py = r.top + (t.ey ?? 0.5) * r.height; }
   } else if (!doc && t.sel && f.zones && f.snapUrl) { // a picture: where its element is in it
     const z = f.zones.find((z) => z.sel === t.sel) || (t.alt && f.zones.find((z) => z.sel === t.alt));
@@ -262,7 +277,7 @@ function renderPop() {
       <button data-act="status" class="${t.status === "resolved" ? "ok" : ""}" title="${t.status === "resolved" ? "Reopen" : "Resolve"}">${icon("M5 12l5 5L20 7")}</button>
       <button data-act="more" title="More"><svg viewBox="0 0 24 24" class="dots"><circle cx="6" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="18" cy="12" r="1.6"/></svg></button>
       <button data-act="close" title="Close (Esc)">${icon("M6 6l12 12M18 6L6 18")}</button></span>
-    <div class="more" hidden><div class="where" title="${esc(t.sel || "")}">#${num(t)} · ${esc(where)}</div><button data-act="delete">Delete thread</button></div>`;
+    <div class="more" hidden><div class="where" title="${esc(t.sel || "")}">#${num(t)} · ${esc(where)}</div><button data-act="link" class="plain">Copy link</button><button data-act="delete">Delete thread</button></div>`;
   pop.innerHTML = `${t.msgs.length || state ? `<div class="msgs">${t.msgs.map((m, i) => `<div class="msg${m.by === "Claude" ? " claude" : ""}">
       <div class="by">${avatar(m.by)}<b>${esc(m.by)}</b><span class="at" data-at="${whenOf(m.at)}" title="${esc(fullTime(m.at))}">${ago(whenOf(m.at))}</span>${i === 0 ? acts : ""}</div>
       ${m.body.trim() || m.claude ? `<div class="body">${m.claude ? `<span class="mention">@Claude</span> ` : ""}${esc(m.body)}</div>` : ""}
@@ -273,6 +288,7 @@ function renderPop() {
       <div class="line"><span class="mention chip">@Claude</span><textarea rows="1" placeholder="${placeholderOf(t)}"></textarea></div>
       <div class="att"></div>
       <div class="send"><label class="ck"><input type="checkbox" ${toClaude ? "checked" : ""}><span class="box">${icon("M5 12.5l4.5 4.5L19 7.5")}</span>Send to Claude</label>
+      ${t.draft && t.frame && t.sel ? `<button type="button" data-act="elink" title="Copy link to element">${LINK_ICON}</button>` : ""}
       <button type="button" class="clip" data-act="attach" title="Add an image (or paste or drop one)">${icon("M20 11.5l-7.8 7.8a5 5 0 01-7.1-7.1l8.5-8.5a3.3 3.3 0 014.7 4.7l-8.5 8.5a1.7 1.7 0 01-2.4-2.4l7.8-7.8")}</button>
       <input type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden>
       <button class="go" disabled title="Send (Enter)">${icon("M12 19V5M5 12l7-7 7 7")}</button></div></div></form>`;
@@ -404,7 +420,9 @@ pop.addEventListener("click", async (e) => {
   if (act === "attach") return pop.querySelector("input[type=file]").click();
   if (act === "more") { const m = pop.querySelector(".more"); m.hidden = !m.hidden; return; }
   if (act === "unattach") { dropImage(attach.items[+e.target.closest(".it").dataset.i]); return renderAttach(); }
+  if (act === "elink") return copyElementLink(draft);
   const t = threads.find((x) => x.id === openThread);
+  if (act === "link") return copyLink({ page: PAGE, thread: t.id });
   if (act === "status") await api(`/_api/threads/${t.id}/status`, { status: t.status === "resolved" ? "open" : "resolved" });
   if (act === "delete") {
     return openModal({
@@ -415,6 +433,16 @@ pop.addEventListener("click", async (e) => {
   }
   await loadThreads();
 });
+// "Copy link to element" on a new comment's spot: the element gets the anchor a comment would (the server tags it in
+// the frame's source, or reuses the data-cid it has), and the link names it. The box closes unless something's typed.
+async function copyElementLink(d) {
+  if (!d?.frame) return;
+  try {
+    const { el } = await api("/_api/anchor", { frame: d.frame, sel: d.sel, anchor: d.anchor, ds: d.ds });
+    await copyLink({ page: PAGE, frame: d.frame, el });
+    if (draft === d && !pop.querySelector("textarea")?.value.trim() && !attach.items.length) closePop();
+  } catch (err) { Pill.toast(`Could not link to the element: ${err.message}`, "error"); }
+}
 // Pressing Send to Claude, the image button or send keeps the typing focus in the box: otherwise an empty box would
 // lose focus on the press, hide its options and the click would land on nothing.
 pop.addEventListener("mousedown", (e) => { if (e.target.closest(".field .send")) e.preventDefault(); });
