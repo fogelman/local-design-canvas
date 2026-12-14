@@ -62,6 +62,7 @@ A comment pinned on one element usually states a rule ("too many fields on one l
 
 1. Run `canvas list` to see which canvases are already served (and at which URL). If this one isn't, start it in the background: `canvas open <dir> --no-open`, then give the user the URL. If the port is busy, it picks the next free one.
 2. Run `canvas watch --dir <dir>`. If it prints `unset`, ask the user once, with the question tool: should you answer comments automatically as they arrive (watch), or only when they ask? Record the answer with `canvas watch on|off --dir <dir>`. It's saved in the canvas, so later sessions don't ask again. If it prints `on` or `off`, follow it without asking.
+3. When you point the user at a frame or section (one you made, changed or ask about), give a link that opens the canvas there: `canvas link <frame|section> [--page <page>] --dir <dir>` prints it (a frame by file, a section by its title or the start of it). To open it for them, pass it to `xdg-open`/`open`. If the canvas isn't served yet, `canvas open <dir> --frame <file>` (or `--section "<title>"`) starts it there; with `--no-open` it prints the link.
 
 ## Watching (only when `canvas watch` is `on`)
 

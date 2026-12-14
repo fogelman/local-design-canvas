@@ -11,10 +11,11 @@ import { watchTree } from "./watch.mjs";
 const SRC = path.dirname(fileURLToPath(import.meta.url));
 const CLI = path.join(SRC, "cli.mjs");
 
-export function supervise(dir, port, open) {
+export function supervise(dir, port, open, link = "") {
   let child = null, restart = false, stopping = false, startedAt = 0, first = true;
   const start = () => {
-    const args = [CLI, "open", dir, "--port", String(port), ...(first && open ? [] : ["--no-open"])];
+    // the first start opens the browser (on the deep link, if any); restarts only serve
+    const args = [CLI, "open", dir, "--port", String(port), ...(first && open ? [] : ["--no-open"]), ...(first && link ? ["--link", link] : [])];
     first = false;
     startedAt = Date.now();
     // ipc: the child exits when this process is gone, even killed outright, so a server is never left orphaned

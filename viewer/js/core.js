@@ -9,7 +9,7 @@ let frames = new Map(); // file -> { ...frame, el, iframe }
 let threads = [];
 let pan = { x: 80, y: 80, k: 0.5 };
 let SECTIONS = []; // group titles of the current page (canvas.json "sections")
-let PAGE = decodeURIComponent((location.hash.match(/page=([^&]*)/) || [])[1] || ""), PAGES = [];
+let PAGE = parseHash(location.hash).page, PAGES = []; // the address may also name a frame or section (see followLink)
 let toClaude = localStorage.getItem("canvas-to-claude") !== "0";
 let tool = "move", spaceDown = false, selected = null, openThread = null, draft = null, panelFilter = "open";
 

@@ -62,7 +62,7 @@ export function withPending(html) {
   return m ? html.slice(0, m.index + m[0].length) + PENDING + html.slice(m.index + m[0].length) : PENDING + html;
 }
 
-export function serve(dir, port) {
+export function serve(dir, port, link = "") {
   const canvasId = createHash("sha1").update(path.resolve(dir)).digest("hex").slice(0, 12); // tells canvases apart in the browser's snapshot store
   const clients = new Set();
   const emit = (ev) => { for (const c of clients) c.write(`data: ${JSON.stringify(ev)}\n\n`); };
@@ -167,11 +167,11 @@ export function serve(dir, port) {
   // system resolves it to first (often ::1). A port busy on either moves on to the next one.
   const server6 = http.createServer(server.listeners("request")[0]);
   const ready = (got) => {
-    const url = `http://localhost:${got}/`;
-    console.log(`canvas: ${dir}\n  ${url}`);
+    const url = `http://localhost:${got}/`, at = url + link; // link: a deep link from `canvas open --frame/--section`
+    console.log(`canvas: ${dir}\n  ${at}`);
     register({ dir, port: got, url });
     if (!process.argv.includes("--no-open")) {
-      const [cmd, args] = process.platform === "darwin" ? ["open", [url]] : process.platform === "win32" ? ["cmd", ["/c", "start", "", url]] : ["xdg-open", [url]];
+      const [cmd, args] = process.platform === "darwin" ? ["open", [at]] : process.platform === "win32" ? ["cmd", ["/c", "start", "", at.replace(/&/g, "^&")]] : ["xdg-open", [at]];
       try { spawn(cmd, args, { stdio: "ignore", detached: true }).on("error", () => {}).unref(); } catch {}
     }
   };

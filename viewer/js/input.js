@@ -2,11 +2,13 @@
 // ---------- pointer ----------
 let drag = null;
 view.addEventListener("pointerdown", (e) => {
-  if (e.target.closest(".pin, .label .play")) return;
+  if (e.target.closest(".pin, .label .play, .label .link")) return;
   const frameEl = e.target.closest(".frame");
   const panMode = e.button === 1 || spaceDown || tool === "hand" || (tool === "move" && !frameEl) || (tool === "interact" && !frameEl);
   if (panMode) {
-    drag = { kind: "pan", sx: e.clientX, sy: e.clientY, px: pan.x, py: pan.y };
+    // a click (not a drag) on a section title opens its menu: see pointerup
+    const title = e.button === 0 && !spaceDown && tool === "move" && e.target.closest(".section");
+    drag = { kind: "pan", sx: e.clientX, sy: e.clientY, px: pan.x, py: pan.y, section: title ? +title.dataset.i : null };
     if (tool === "move" && !frameEl) select(null);
   } else if (tool === "move" && frameEl) {
     const f = frames.get(frameEl.dataset.file);
@@ -45,7 +47,8 @@ view.addEventListener("pointermove", (e) => {
   hoverEl.dataset.ds = hit.dsId;
   hoverEl.classList.add("on");
 });
-view.addEventListener("pointerup", () => {
+view.addEventListener("pointerup", (e) => {
+  if (drag?.section != null && !drag.moved) openSectionActions(drag.section, e.clientX, e.clientY);
   if (drag?.moved && drag.f) {
     const { file, x, y, w, h } = drag.f;
     markDirty(drag.f, drag.kind === "resize" ? { w, h } : { x, y });

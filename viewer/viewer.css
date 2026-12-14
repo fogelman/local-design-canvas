@@ -22,11 +22,11 @@ body[data-tool="comment"] #view { cursor: url("data:image/svg+xml,%3Csvg xmlns='
 
 .frame { position: absolute; }
 .frame .label { position: absolute; left: 0; bottom: 100%; display: flex; gap: 6px; align-items: center; white-space: nowrap; color: var(--mid); font-size: 12px; padding-bottom: 6px; transform-origin: 0 100%; transform: scale(var(--inv)); user-select: none; }
-.frame .label a, .frame .label .play { color: inherit; text-decoration: none; opacity: 0; }
-.frame .label .play { display: inline-grid; place-items: center; width: 18px; height: 18px; padding: 0; border-radius: 4px; }
-.frame .label .play svg { width: 12px; height: 12px; }
-.frame .label .play:hover { background: var(--hov); color: var(--ink); }
-.frame:hover .label a, .frame:hover .label .play { opacity: 1; }
+.frame .label a, .frame .label .play, .frame .label .link { color: inherit; text-decoration: none; opacity: 0; }
+.frame .label .play, .frame .label .link { display: inline-grid; place-items: center; width: 18px; height: 18px; padding: 0; border-radius: 4px; }
+.frame .label .play svg, .frame .label .link svg { width: 12px; height: 12px; }
+.frame .label .play:hover, .frame .label .link:hover { background: var(--hov); color: var(--ink); }
+.frame:hover .label :is(a, .play, .link), .frame.sel .label :is(a, .play, .link) { opacity: 1; }
 .frame.sel .label { color: var(--accent); }
 .frame .box { position: relative; width: 100%; height: 100%; background: #fff; box-shadow: 0 0 0 1px rgba(255, 255, 255, .06), 0 2px 10px rgba(0, 0, 0, .3); }
 /* a live page fades in over the picture (or over itself before a reload) only once it has painted */
@@ -241,12 +241,15 @@ body.hide-resolved .pin.resolved { display: none; }
 /* (x, y) is the bottom-left of the title block, so it grows upward into the gap, never into the frames below */
 .section { position: absolute; white-space: nowrap; transform: translateY(-100%); }
 .section .st { font-size: max(44px, calc(14px * var(--inv))); line-height: 1.2; font-weight: 600; color: #d6d6d6; letter-spacing: -.01em; }
+/* in the move tool a section title is clickable: its menu has Copy link to section */
+body[data-tool="move"] .section .st { pointer-events: auto; cursor: pointer; }
+body[data-tool="move"] .section .st:hover { color: #fff; }
 .section .ss { font-size: 22px; line-height: 30px; color: var(--mid); margin-top: 4px; max-width: 2400px; overflow: hidden; text-overflow: ellipsis; }
 /* zoomed far out: frame names would be unreadable stubs, so hide them (as Figma does) and keep only section titles */
 body.far .frame .label, body.far .section .ss { display: none; }
 body.farther .section { display: none; }
 .frame .label .title { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.frame .label a, .frame .label .play { flex: none; }
+.frame .label a, .frame .label .play, .frame .label .link { flex: none; }
 
 /* Claude queue states */
 .spin { animation: q-spin 1s linear infinite; }

@@ -79,6 +79,7 @@ Start the file with a one-line `<!-- usage -->` comment, so `canvas ds` can list
 | `canvas create <dir>` | Make a folder a canvas (creates it if needed) |
 | `canvas open [dir]` | Serve a canvas and open it in the browser. `canvas [dir]` is short for it. It never creates folders, so a typo fails instead of making an empty canvas |
 | `canvas list` | Canvases being served right now, with their URL and folder (`--json` for scripts) |
+| `canvas link <screen or section> [--page p]` | The URL that opens the running canvas on that screen or section (see [Links](#links)). `canvas open <dir> --frame f` or `--section s` opens it there |
 | `canvas new <name> [WxH]` | Create a screen (for example `canvas new inbox-mobile 390x844`) |
 | `canvas comments [--open\|--all]` | Threads waiting for Claude (default), all open threads, or everything |
 | `canvas reply <id> "text" [--image f.png] [--resolve]` | Answer a thread, optionally with images |
@@ -104,6 +105,8 @@ Add `--dir <canvas>` when you're not inside the canvas folder.
 | R | Apply waiting updates (see below) |
 
 Pages are subfolders: use the page menu at the top left to switch, add, rename or delete them.
+
+<a id="links"></a>**Links to a screen or section.** `#page=<page>&frame=<file>` centres on a screen, selects it and loads it live; `#section=<title>` shows a section's title and row (the title in any case, or its start, or its number from 1). Leave out `page=` for the first page. Opening such a link, editing the address or following one in the canvas moves the view there. To copy one, select a screen and click the link icon next to its name, or click a section title.
 
 **Updates never interrupt you.** When Claude changes a screen, it reloads right away, unless you're writing a comment or using a screen in interact mode. Then the screen gets an amber mark, and an amber **Reload** button appears at the top right. Click it, or press R, when you're ready.
 

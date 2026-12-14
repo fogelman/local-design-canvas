@@ -443,3 +443,52 @@ test("a scroll from inside a screen never shifts the canvas (Firefox scrolls the
   await page.waitForFunction(() => view.scrollTop === 0 && view.scrollLeft === 0);
   assert.deepEqual(errors, []);
 });
+
+test("a link to a frame or section moves the open viewer there; an unknown one says so and leaves the view", { skip }, async () => {
+  await page.evaluate(() => { closePop(); setTool("move"); select(null); fitRect(frames.get("inbox.html"), 0.5); });
+  const inView = (file) => page.evaluate((file) => { const r = frames.get(file).el.getBoundingClientRect(); return r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; }, file);
+
+  // a frame, without ".html": centred at a readable zoom, selected and live; the address keeps only the page
+  await page.evaluate(() => { location.hash = "#frame=new-ticket"; });
+  await page.waitForFunction(() => selected === "new-ticket.html" && location.hash === "");
+  const c = await page.evaluate(() => { const r = frames.get("new-ticket.html").el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, k: pan.k }; });
+  assert.ok(Math.abs(c.x - 720) < 2 && Math.abs(c.y - 450) < 30 && c.k >= 0.5 && c.k <= 1, JSON.stringify(c));
+  await page.waitForFunction(() => frames.get("new-ticket.html").iframe);
+
+  // a section by the start of its title (any case): its title and the whole row in the window
+  await page.evaluate(() => { location.hash = "#section=helpdesk"; });
+  await page.waitForFunction(() => location.hash === "" && pan.k < 0.5);
+  for (const f of ["inbox.html", "ticket.html", "new-ticket.html", "inbox-mobile.html"]) assert.ok(await inView(f), f);
+  const title = await page.evaluate(() => { const r = $(".section .st").getBoundingClientRect(); return r.top >= 0 && r.left >= 0; });
+  assert.ok(title, "the section title shows");
+
+  // unknown: a red toast, the view as it was
+  const before = await page.evaluate(() => ({ ...pan }));
+  await page.evaluate(() => { location.hash = "#frame=nope"; });
+  await page.waitForSelector(".spill.failed");
+  assert.match(await page.textContent(".spill"), /No frame "nope"/);
+  assert.deepEqual(await page.evaluate(() => ({ ...pan })), before);
+  await page.evaluate(() => Pill.dismiss());
+  assert.deepEqual(errors, []);
+});
+
+test("Copy link: on a selected frame's label, and in a section title's menu", { skip }, async () => {
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin: server.url.replace(/\/$/, "") });
+  const clip = () => page.evaluate(() => navigator.clipboard.readText());
+  await page.evaluate(() => { location.hash = "#section=1"; });
+  await page.waitForFunction(() => location.hash === "");
+
+  await page.click(".section .st");
+  await page.waitForSelector("#sectionCtx:not([hidden])");
+  await page.click("#sectionCtx [data-act='link']");
+  await page.waitForFunction(() => $("#sectionCtx").hidden);
+  assert.equal(await clip(), `${server.url}#section=Helpdesk%20%C2%B7%20example%20canvas`);
+
+  await page.evaluate(() => select("ticket.html"));
+  await page.click(".frame[data-file='ticket.html'] .label .link");
+  await page.waitForFunction(() => document.querySelector(".spill")?.textContent.includes("Link copied"));
+  assert.equal(await clip(), `${server.url}#frame=ticket.html`);
+  assert.equal(await page.evaluate(() => selected), "ticket.html", "the click doesn't start a drag or change the selection");
+  await page.evaluate(() => { Pill.dismiss(); select(null); fitRect(frames.get("inbox.html"), 1); });
+  assert.deepEqual(errors, []);
+});

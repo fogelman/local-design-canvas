@@ -1,10 +1,11 @@
 // Frames: section titles, live iframes, snapshots, unsaved layout, release-when-hidden and virtualization.
 // ---------- sections: group titles on the canvas (canvas.json "sections": [{ title, sub, x, y }]) ----------
 function renderSections(list = []) {
-  $("#sections").innerHTML = list.map((s) => `<div class="section" style="left:${s.x}px;top:${s.y}px"><div class="st">${esc(s.title)}</div>${s.sub ? `<div class="ss">${esc(s.sub)}</div>` : ""}</div>`).join("");
+  $("#sections").innerHTML = list.map((s, i) => `<div class="section" data-i="${i}" style="left:${s.x}px;top:${s.y}px"><div class="st">${esc(s.title)}</div>${s.sub ? `<div class="ss">${esc(s.sub)}</div>` : ""}</div>`).join("");
 }
 
 // ---------- frames ----------
+const LINK_ICON = `<svg viewBox="0 0 24 24"><path d="M10 14a4.5 4.5 0 006.4 0l3-3a4.5 4.5 0 00-6.4-6.4l-1 1M14 10a4.5 4.5 0 00-6.4 0l-3 3a4.5 4.5 0 006.4 6.4l1-1"/></svg>`;
 const restoring = [];
 function renderFrames(list) {
   const opening = frames.size === 0; // the page is opening (not a screen added later)
@@ -16,7 +17,7 @@ function renderFrames(list) {
       const el = document.createElement("div");
       el.className = "frame";
       el.dataset.file = f.file;
-      el.innerHTML = `<div class="label"><span class="title"></span><a href="${src(f.file)}" target="_blank" title="Open in new tab">↗</a><button class="play" title="Play from here (P)"><svg viewBox="0 0 24 24"><path d="M8 5.5v13l10-6.5z"/></svg></button></div>
+      el.innerHTML = `<div class="label"><span class="title"></span><a href="${src(f.file)}" target="_blank" title="Open in new tab">↗</a><button class="link" title="Copy link to frame">${LINK_ICON}</button><button class="play" title="Play from here (P)"><svg viewBox="0 0 24 24"><path d="M8 5.5v13l10-6.5z"/></svg></button></div>
         <div class="box"><div class="ph"></div><div class="shield"></div></div>
         <div class="grip"></div><div class="size"></div>`;
       framesEl.appendChild(el);
