@@ -127,11 +127,18 @@ function goToThread(id) {
 // Once the frame's live page has loaded: its element, scrolled into the frame if it's outside, outlined like comment
 // mode's hover for a couple of seconds or until the next click. `missing`: what to say when there's no such element.
 let markT = null;
+const READABLE = 0.4; // below this zoom a frame's text can't be read
 async function markWhenLive(f, find, missing) {
   const doc = await whenLive(f), el = doc && find(doc);
   if (!el) { if (missing) Pill.toast(missing, "error"); return; }
   let r = el.getBoundingClientRect();
   if (r.bottom < 0 || r.right < 0 || r.top > f.h || r.left > f.w) { el.scrollIntoView({ block: "center", inline: "nearest" }); r = el.getBoundingClientRect(); }
+  // A frame too tall to read when fitted whole (a long table, a report): zoom to the element instead, the frame's width
+  // across and the element with some of what's around it, so the link lands on something readable.
+  if (pan.k < READABLE) {
+    pan = viewFor({ x: f.x, y: f.y + r.top - 120, w: f.w, h: r.height + 240 }, innerWidth, innerHeight, READABLE, 1);
+    apply();
+  }
   const m = $("#mark");
   Object.assign(m.style, { left: `${f.x + r.left}px`, top: `${f.y + r.top}px`, width: `${r.width}px`, height: `${r.height}px` });
   m.dataset.ds = el.closest("[data-ds]")?.dataset.ds || "";
