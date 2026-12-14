@@ -22,11 +22,11 @@ body[data-tool="comment"] #view { cursor: url("data:image/svg+xml,%3Csvg xmlns='
 
 .frame { position: absolute; }
 .frame .label { position: absolute; left: 0; bottom: 100%; display: flex; gap: 6px; align-items: center; white-space: nowrap; color: var(--mid); font-size: 12px; padding-bottom: 6px; transform-origin: 0 100%; transform: scale(var(--inv)); user-select: none; }
-.frame .label a, .frame .label .play { color: inherit; text-decoration: none; opacity: 0; }
-.frame .label .play { display: inline-grid; place-items: center; width: 18px; height: 18px; padding: 0; border-radius: 4px; }
-.frame .label .play svg { width: 12px; height: 12px; }
-.frame .label .play:hover { background: var(--hov); color: var(--ink); }
-.frame:hover .label a, .frame:hover .label .play { opacity: 1; }
+.frame .label a, .frame .label .play, .frame .label .link { color: inherit; text-decoration: none; opacity: 0; }
+.frame .label .play, .frame .label .link { display: inline-grid; place-items: center; width: 18px; height: 18px; padding: 0; border-radius: 4px; }
+.frame .label .play svg, .frame .label .link svg { width: 12px; height: 12px; }
+.frame .label .play:hover, .frame .label .link:hover { background: var(--hov); color: var(--ink); }
+.frame:hover .label :is(a, .play, .link), .frame.sel .label :is(a, .play, .link) { opacity: 1; }
 .frame.sel .label { color: var(--accent); }
 .frame .box { position: relative; width: 100%; height: 100%; background: #fff; box-shadow: 0 0 0 1px rgba(255, 255, 255, .06), 0 2px 10px rgba(0, 0, 0, .3); }
 /* a live page fades in over the picture (or over itself before a reload) only once it has painted */
@@ -50,6 +50,9 @@ body[data-tool="move"] .frame.sel .grip { display: block; }
 body.panning iframe { pointer-events: none; }
 
 #hover { position: absolute; pointer-events: none; outline: 1.5px solid var(--accent); display: none; }
+/* the element a link names: comment mode's outline, a moment (see markWhenLive) */
+#mark { position: absolute; pointer-events: none; outline: calc(2px * var(--inv)) solid var(--accent); display: none; }
+#mark.on { display: block; }
 body[data-tool="comment"] #hover.on { display: block; }
 
 /* pins */
@@ -133,6 +136,7 @@ body.hide-resolved .pin.resolved { display: none; }
 #pop .more .where { padding: 6px 8px; color: var(--dim); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 240px; }
 #pop .more button { display: block; width: 100%; text-align: left; padding: 6px 8px; border-radius: 6px; color: #ff7b72; }
 #pop .more button:hover { background: var(--hov); }
+#pop .more button.plain { color: var(--ink); }
 #pop form { padding: 4px 10px 10px; }
 #pop form:first-child { padding-top: 10px; } /* a new comment: nothing above, the same space all round */
 #pop .field { display: flex; flex-direction: column; gap: 8px; padding: 10px 10px 10px 12px; border: 1px solid var(--pill-line); border-radius: 10px; background: rgba(255, 255, 255, 0.02); transition: border-color 0.12s; }
@@ -241,19 +245,22 @@ body.hide-resolved .pin.resolved { display: none; }
 /* (x, y) is the bottom-left of the title block, so it grows upward into the gap, never into the frames below */
 .section { position: absolute; white-space: nowrap; transform: translateY(-100%); }
 .section .st { font-size: max(44px, calc(14px * var(--inv))); line-height: 1.2; font-weight: 600; color: #d6d6d6; letter-spacing: -.01em; }
+/* in the move tool a section title is clickable: its menu has Copy link to section */
+body[data-tool="move"] .section .st { pointer-events: auto; cursor: pointer; }
+body[data-tool="move"] .section .st:hover { color: #fff; }
 .section .ss { font-size: 22px; line-height: 30px; color: var(--mid); margin-top: 4px; max-width: 2400px; overflow: hidden; text-overflow: ellipsis; }
 /* zoomed far out: frame names would be unreadable stubs, so hide them (as Figma does) and keep only section titles */
 body.far .frame .label, body.far .section .ss { display: none; }
 body.farther .section { display: none; }
 .frame .label .title { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.frame .label a, .frame .label .play { flex: none; }
+.frame .label a, .frame .label .play, .frame .label .link { flex: none; }
 
 /* Claude queue states */
 .spin { animation: q-spin 1s linear infinite; }
 @keyframes q-spin { to { transform: rotate(360deg); } }
 .mention.working { border-color: #6fb1ff; }
 /* comment mode: name the component under the cursor */
-#hover[data-ds]:not([data-ds=""])::after { content: attr(data-ds); position: absolute; left: 0; bottom: 100%; margin-bottom: calc(3px * var(--inv)); transform: scale(var(--inv)); transform-origin: 0 100%; background: var(--accent); color: #fff; font: 500 11px/16px system-ui; padding: 0 5px; border-radius: 3px; white-space: nowrap; }
+#hover[data-ds]:not([data-ds=""])::after, #mark[data-ds]:not([data-ds=""])::after { content: attr(data-ds); position: absolute; left: 0; bottom: 100%; margin-bottom: calc(3px * var(--inv)); transform: scale(var(--inv)); transform-origin: 0 100%; background: var(--accent); color: #fff; font: 500 11px/16px system-ui; padding: 0 5px; border-radius: 3px; white-space: nowrap; }
 
 /* stale: changed on disk while you were busy; reload when you choose */
 .pill button.stale { color: #f5a524; background: rgba(245, 165, 36, .12); gap: 5px; padding: 0 9px; font-weight: 500; }

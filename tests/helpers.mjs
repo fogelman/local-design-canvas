@@ -29,16 +29,16 @@ export function canvas(args, opts = {}) {
   return { code: r.status, out: r.stdout.trim(), err: r.stderr.trim() };
 }
 
-/** Start `canvas <dir>` on a free port; resolves { url, pid, stop }. opts.env adds environment variables. */
+/** Start `canvas <dir>` on a free port; resolves { url, out, pid, stop }. opts.env adds environment variables, opts.args arguments. */
 export function startServer(dir, opts = {}) {
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [CLI, dir, "--no-open", "--port", "0"], { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, ...opts.env } });
+    const child = spawn(process.execPath, [CLI, dir, "--no-open", "--port", "0", ...(opts.args || [])], { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, ...opts.env } });
     let out = "";
     const timer = setTimeout(() => { child.kill(); reject(new Error(`server did not start: ${out}`)); }, 5000);
     child.stdout.on("data", (d) => {
       out += d;
-      const m = out.match(/http:\/\/localhost:\d+\//);
-      if (m) { clearTimeout(timer); resolve({ url: m[0], pid: child.pid, stop: () => child.kill() }); }
+      const m = out.match(/(http:\/\/localhost:\d+\/)\S*\n/); // the whole line: it may end in a deep link
+      if (m) { clearTimeout(timer); resolve({ url: m[1], out, pid: child.pid, stop: () => child.kill() }); }
     });
     child.on("exit", (code) => { clearTimeout(timer); reject(new Error(`server exited ${code}: ${out}`)); });
   });

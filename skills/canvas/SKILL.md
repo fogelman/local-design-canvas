@@ -17,6 +17,7 @@ Canvas files belong to the project you're working in: create the canvas folder i
 2. Open only the file the thread names. If the selector is `[data-cid="c7"]`, grep `data-cid="c7"` in that file, because it marks the exact element. Otherwise grep the quoted text. Keep `data-cid` attributes when you edit: they anchor the comment pins.
 3. Make the change. Only when the comment is about how something looks (spacing, alignment, visual weight, "looks off"), run `canvas shot <id> --dir <dir>` before and/or after. It writes a PNG of that thread's frame, which you then Read. Skip it for copy, structure and data changes, because the image costs far more tokens than the text.
 4. Run `canvas reply <id> "<one line: what changed>" --resolve --dir <dir>`. Leave `--resolve` off if you have a question instead of a fix.
+   When you tell the user about a thread (what you changed, a question), include its link: `canvas link <id> --dir <dir>` (ids as printed, `checkout/c2` too). It opens the canvas on the thread's frame, outlines the element and opens the thread.
    To show something (for example the PNG from `canvas shot` after a visual change), add `--image <file>`; it can be repeated. Images cost the person nothing to look at, so attach one when it says more than the line.
    Handle several threads in a row, with one reply each.
    Threads on other pages print as `checkout/c2`. Pass that id as is, and the frame lives in `<dir>/checkout/`.
@@ -62,6 +63,7 @@ A comment pinned on one element usually states a rule ("too many fields on one l
 
 1. Run `canvas list` to see which canvases are already served (and at which URL). If this one isn't, start it in the background: `canvas open <dir> --no-open`, then give the user the URL. If the port is busy, it picks the next free one.
 2. Run `canvas watch --dir <dir>`. If it prints `unset`, ask the user once, with the question tool: should you answer comments automatically as they arrive (watch), or only when they ask? Record the answer with `canvas watch on|off --dir <dir>`. It's saved in the canvas, so later sessions don't ask again. If it prints `on` or `off`, follow it without asking.
+3. When you point the user at a frame or section (one you made, changed or ask about), give a link that opens the canvas there: `canvas link <frame|section> [--page <page>] --dir <dir>` prints it (a frame by file or by its short id, e.g. `log-r1` for `log-r1-rotas.html`; a section by its title or the start of it). Add `--el <id>` to point at one element: its `data-cid` if it has one, else a component path as comments print it (`molecules/dropzone#1`). To open it for them, pass it to `xdg-open`/`open`. If the canvas isn't served yet, `canvas open <dir> --frame <file>` (or `--section "<title>"`) starts it there; with `--no-open` it prints the link.
 
 ## Watching (only when `canvas watch` is `on`)
 

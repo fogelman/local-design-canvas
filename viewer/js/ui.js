@@ -14,6 +14,14 @@ $("#left").addEventListener("click", (e) => { const b = e.target.closest("[data-
 function closeMenus(except) { for (const m of document.querySelectorAll(".menu")) if (m !== except) m.hidden = true; }
 function toggleMenu(m) { const open = m.hidden; closeMenus(); m.hidden = !open; return open; }
 addEventListener("pointerdown", (e) => { if (!e.target.closest(".menu, #pageBtn, #zoomBtn")) closeMenus(); else if (!e.target.closest("#pageCtx, [data-more]")) $("#pageCtx").hidden = true; }, true);
+// Puts a menu at (x, y) in the window, kept inside it.
+function placeMenu(m, x, y) {
+  Object.assign(m.style, { left: `${x}px`, top: `${y}px` });
+  m.hidden = false;
+  const r = m.getBoundingClientRect();
+  if (r.right > innerWidth - 10) m.style.left = `${Math.max(10, innerWidth - 10 - r.width)}px`;
+  if (r.bottom > innerHeight - 10) m.style.top = `${Math.max(10, y - 8 - r.height)}px`;
+}
 
 $("#zoomBtn").addEventListener("click", () => toggleMenu($("#zoomMenu")));
 $("#zoomMenu").addEventListener("click", (e) => {
@@ -71,12 +79,125 @@ function openPageActions(btn) {
     if (!act) return;
     m.hidden = true;
     closeMenus();
-    if (act === "link") {
-      const url = `${location.origin}/${id ? `#page=${encodeURIComponent(id)}` : ""}`;
-      try { await navigator.clipboard.writeText(url); Pill.toast("Link copied"); } catch { Pill.toast("Could not copy link", "error"); }
-    }
+    if (act === "link") copyLink({ page: id });
     if (act === "rename") { closeMenus(); renamePage(pg); }
     if (act === "delete") { closeMenus(); deletePage(pg); }
+  };
+}
+
+// ---------- links: the address can name a frame or a section (viewer/js/links.js has the format) ----------
+async function copyLink(to) {
+  const url = `${location.origin}/${linkHash(to)}`;
+  try { await navigator.clipboard.writeText(url); Pill.toast("Link copied"); } catch { Pill.toast("Could not copy link", "error"); }
+}
+const pageHash = () => linkHash({ page: PAGE }) || location.pathname;
+// Moves the view to what the link names. A frame alone: centred at a readable zoom, selected and live. A frame with
+// an element, or a thread: the whole frame fitted in the window, live, and the element outlined a moment (a thread
+// also opens). A section: its title and row, the whole row when it fits at a zoom that keeps frame names.
+// Unknown: says so, and the view stays (an unknown element still shows its frame).
+function goTo(link) {
+  if (link.thread) return goToThread(link.thread);
+  if (link.frame) {
+    const f = frames.get(findFrame([...frames.keys()], link.frame));
+    if (!f) { Pill.toast(`No frame "${link.frame}" on this page`, "error"); return false; }
+    if (link.el) fitFrame(f);
+    else { pan = viewFor({ x: f.x, y: f.y - 30, w: f.w, h: f.h + 30 }, innerWidth, innerHeight, 0.5, 1); apply(); } // 30: its name above it
+    select(f.file);
+    if (link.el) markWhenLive(f, (doc) => findElement(doc, link.el), `No element "${link.el}" in ${f.file}`);
+    return true;
+  }
+  if (link.el) { Pill.toast("A link to an element names its frame too (frame=…)", "error"); return false; }
+  const i = findSection(SECTIONS, link.section);
+  if (i < 0) { Pill.toast(`No section "${link.section}" on this page`, "error"); return false; }
+  pan = viewFor(sectionRect(SECTIONS, i, [...frames.values()]), innerWidth, innerHeight, 0.2, 1); // 0.2: frame names still show
+  apply();
+  return true;
+}
+const fitFrame = (f) => { pan = viewFor({ x: f.x, y: f.y - 30, w: f.w, h: f.h + 30 }, innerWidth, innerHeight, 0.02, 1); apply(); };
+function goToThread(id) {
+  const t = threads.find((x) => x.id === id), f = t?.frame && frames.get(t.frame);
+  if (!t) { Pill.toast(`No thread "${id}" on this page`, "error"); return false; }
+  if (!f) { openThreadById(t.id, true); return true; } // a comment on the canvas itself
+  fitFrame(f);
+  focusFrame(f);
+  openThreadById(t.id);
+  markWhenLive(f, (doc) => threadEl(doc, t));
+  return true;
+}
+// Once the frame's live page has loaded: its element, scrolled into the frame if it's outside, outlined like comment
+// mode's hover for a couple of seconds or until the next click. `missing`: what to say when there's no such element.
+let markT = null;
+const READABLE = 0.4; // below this zoom a frame's text can't be read
+async function markWhenLive(f, find, missing) {
+  const doc = await whenLive(f), el = doc && find(doc);
+  if (!el) { if (missing) Pill.toast(missing, "error"); return; }
+  let r = el.getBoundingClientRect();
+  if (r.bottom < 0 || r.right < 0 || r.top > f.h || r.left > f.w) { el.scrollIntoView({ block: "center", inline: "nearest" }); r = el.getBoundingClientRect(); }
+  // A frame too tall to read when fitted whole (a long table, a report): zoom to the element instead, the frame's width
+  // across and the element with some of what's around it, so the link lands on something readable.
+  if (pan.k < READABLE) {
+    pan = viewFor({ x: f.x, y: f.y + r.top - 120, w: f.w, h: r.height + 240 }, innerWidth, innerHeight, READABLE, 1);
+    apply();
+  }
+  const m = $("#mark");
+  Object.assign(m.style, { left: `${f.x + r.left}px`, top: `${f.y + r.top}px`, width: `${r.width}px`, height: `${r.height}px` });
+  m.dataset.ds = el.closest("[data-ds]")?.dataset.ds || "";
+  m.classList.add("on");
+  renderPins(); // a thread's pin moves onto the live element
+  clearTimeout(markT);
+  markT = setTimeout(unmark, 2500);
+}
+function unmark() { clearTimeout(markT); $("#mark").classList.remove("on"); }
+addEventListener("pointerdown", unmark, true);
+// The frame's live document once it has loaded and painted (it's mounted: selected or its thread open), or null.
+function whenLive(f, ms = 10000) {
+  const end = Date.now() + ms;
+  return new Promise((resolve) => {
+    const check = () => {
+      if (frames.get(f.file) !== f) return resolve(null);
+      const doc = f.el.classList.contains("loaded") && docOf(f);
+      if (doc && doc.readyState === "complete") return resolve(doc);
+      if (Date.now() > end) return resolve(null);
+      setTimeout(check, 100);
+    };
+    check();
+  });
+}
+// Follows the thread, frame or section in an address; true when the view moved. Then the address keeps only the page, so the
+// same link followed again moves there again, and a reload comes back to where the person is rather than the link.
+function followLink(link) {
+  if (!link.frame && !link.section && !link.thread && !link.el) return false;
+  const went = goTo(link);
+  history.replaceState(null, "", pageHash());
+  return went;
+}
+// An edited address or a followed link (from a comment, a frame, another tab's copy) moves the open viewer there.
+addEventListener("hashchange", async () => {
+  const link = parseHash(location.hash);
+  if (link.page !== PAGE) {
+    if (dirty.size) { history.replaceState(null, "", pageHash()); return Pill.shake(); } // unsaved layout: stay
+    if (!PAGES.some((pg) => pg.id === link.page)) { history.replaceState(null, "", pageHash()); return Pill.toast(`No page "${link.page}"`, "error"); }
+    await switchPage(link.page);
+  }
+  followLink(link);
+});
+framesEl.addEventListener("click", (e) => {
+  const b = e.target.closest(".label .link");
+  if (b) copyLink({ page: PAGE, frame: b.closest(".frame").dataset.file });
+});
+// A click on a section title: Copy link to section · Zoom to section
+function openSectionActions(i, x, y) {
+  const s = SECTIONS[i], m = $("#sectionCtx");
+  if (!s) return;
+  closeMenus();
+  m.innerHTML = `<button data-act="link">Copy link to section</button><button data-act="zoom">Zoom to section</button>`;
+  placeMenu(m, x + 4, y + 8);
+  m.onclick = (e) => {
+    const act = e.target.closest("[data-act]")?.dataset.act;
+    if (!act) return;
+    m.hidden = true;
+    if (act === "link") copyLink({ page: PAGE, section: s.title });
+    if (act === "zoom") goTo({ section: s.title });
   };
 }
 

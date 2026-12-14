@@ -443,3 +443,117 @@ test("a scroll from inside a screen never shifts the canvas (Firefox scrolls the
   await page.waitForFunction(() => view.scrollTop === 0 && view.scrollLeft === 0);
   assert.deepEqual(errors, []);
 });
+
+test("a link to a frame or section moves the open viewer there; an unknown one says so and leaves the view", { skip }, async () => {
+  await page.evaluate(() => { closePop(); setTool("move"); select(null); fitRect(frames.get("inbox.html"), 0.5); });
+  const inView = (file) => page.evaluate((file) => { const r = frames.get(file).el.getBoundingClientRect(); return r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; }, file);
+
+  // a frame, without ".html": centred at a readable zoom, selected and live; the address keeps only the page
+  await page.evaluate(() => { location.hash = "#frame=new-ticket"; });
+  await page.waitForFunction(() => selected === "new-ticket.html" && location.hash === "");
+  const c = await page.evaluate(() => { const r = frames.get("new-ticket.html").el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, k: pan.k }; });
+  assert.ok(Math.abs(c.x - 720) < 2 && Math.abs(c.y - 450) < 30 && c.k >= 0.5 && c.k <= 1, JSON.stringify(c));
+  await page.waitForFunction(() => frames.get("new-ticket.html").iframe);
+
+  // a section by the start of its title (any case): its title and the whole row in the window
+  await page.evaluate(() => { location.hash = "#section=helpdesk"; });
+  await page.waitForFunction(() => location.hash === "" && pan.k < 0.5);
+  for (const f of ["inbox.html", "ticket.html", "new-ticket.html", "inbox-mobile.html"]) assert.ok(await inView(f), f);
+  const title = await page.evaluate(() => { const r = $(".section .st").getBoundingClientRect(); return r.top >= 0 && r.left >= 0; });
+  assert.ok(title, "the section title shows");
+
+  // unknown: a red toast, the view as it was
+  const before = await page.evaluate(() => ({ ...pan }));
+  await page.evaluate(() => { location.hash = "#frame=nope"; });
+  await page.waitForSelector(".spill.failed");
+  assert.match(await page.textContent(".spill"), /No frame "nope"/);
+  assert.deepEqual(await page.evaluate(() => ({ ...pan })), before);
+  await page.evaluate(() => Pill.dismiss());
+  assert.deepEqual(errors, []);
+});
+
+test("Copy link: on a selected frame's label, and in a section title's menu", { skip }, async () => {
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin: server.url.replace(/\/$/, "") });
+  const clip = () => page.evaluate(() => navigator.clipboard.readText());
+  await page.evaluate(() => { location.hash = "#section=1"; });
+  await page.waitForFunction(() => location.hash === "");
+
+  await page.click(".section .st");
+  await page.waitForSelector("#sectionCtx:not([hidden])");
+  await page.click("#sectionCtx [data-act='link']");
+  await page.waitForFunction(() => $("#sectionCtx").hidden);
+  assert.equal(await clip(), `${server.url}#section=Helpdesk%20%C2%B7%20example%20canvas`);
+
+  await page.evaluate(() => select("ticket.html"));
+  await page.click(".frame[data-file='ticket.html'] .label .link");
+  await page.waitForFunction(() => document.querySelector(".spill")?.textContent.includes("Link copied"));
+  assert.equal(await clip(), `${server.url}#frame=ticket.html`);
+  assert.equal(await page.evaluate(() => selected), "ticket.html", "the click doesn't start a drag or change the selection");
+  await page.evaluate(() => { Pill.dismiss(); select(null); fitRect(frames.get("inbox.html"), 1); });
+  assert.deepEqual(errors, []);
+});
+
+test("a link to an element or a thread fits its frame, marks the element and opens the thread; Copy link on both", { skip }, async () => {
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin: server.url.replace(/\/$/, "") });
+  const clip = () => page.evaluate(() => navigator.clipboard.readText());
+  const fits = (file) => page.evaluate((file) => { const r = frames.get(file).el.getBoundingClientRect(); return r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; }, file);
+  const marked = (find) => page.evaluate((find) => { // the outline sits on the element
+    const f = frames.get(find.file), doc = docOf(f), el = new Function("doc", `return ${find.js}`)(doc);
+    const m = $("#mark").getBoundingClientRect(), b = f.el.querySelector(".box").getBoundingClientRect(), r = el.getBoundingClientRect();
+    return $("#mark").classList.contains("on") && Math.abs(m.left - (b.left + r.left * pan.k)) < 2 && Math.abs(m.top - (b.top + r.top * pan.k)) < 2;
+  }, find);
+  await page.evaluate(() => { closePop(); setTool("move"); select(null); fitRect(frames.get("ticket.html"), 0.5); });
+
+  // a component, by the last step of its path as comments print it: the whole frame fitted, live, the element marked
+  await page.evaluate(() => { location.hash = "#frame=inbox&el=atoms%2Fbutton%232"; });
+  await page.waitForFunction(() => $("#mark").classList.contains("on"));
+  assert.ok(await fits("inbox.html"));
+  assert.equal(await page.evaluate(() => selected), "inbox.html");
+  assert.ok(await marked({ file: "inbox.html", js: `doc.querySelectorAll('[data-ds="atoms/button"]')[1]` }));
+  await page.mouse.click(5, 895); // the next click clears it
+  assert.equal(await page.evaluate(() => $("#mark").classList.contains("on")), false);
+
+  // an unknown element: the frame anyway, and the toast
+  await page.evaluate(() => { location.hash = "#frame=new-ticket&el=e99"; });
+  await page.waitForSelector(".spill.failed");
+  assert.match(await page.textContent(".spill"), /No element "e99" in new-ticket\.html/);
+  assert.ok(await fits("new-ticket.html"));
+  await page.evaluate(() => Pill.dismiss());
+
+  // a thread: its frame, its element, and the thread open; the popover's … menu copies its link
+  await page.evaluate(() => { location.hash = "#thread=c2"; });
+  await page.waitForFunction(() => openThread === "c2" && !pop.hidden && $("#mark").classList.contains("on"));
+  assert.ok(await fits("ticket.html"));
+  assert.ok(await marked({ file: "ticket.html", js: `threadEl(doc, threads.find((t) => t.id === "c2"))` }));
+  await page.click("#pop [data-act='more']");
+  await page.click("#pop [data-act='link']");
+  await page.waitForFunction(() => document.querySelector(".spill")?.textContent.includes("Link copied"));
+  assert.equal(await clip(), `${server.url}#thread=c2`);
+  await page.evaluate(() => { closePop(); Pill.dismiss(); });
+
+  // comment mode: "Copy link to element" anchors the element as a comment would (data-cid in the source), and the
+  // link it copies brings it back
+  await page.evaluate(() => { location.hash = "#frame=inbox&el=nothing-here"; });
+  await page.waitForSelector(".spill.failed");
+  await page.evaluate(() => Pill.dismiss());
+  await page.waitForFunction(() => frames.get("inbox.html")?.el.classList.contains("loaded"));
+  await page.keyboard.press("c");
+  const h1 = await inbox().locator("h1").boundingBox();
+  await page.mouse.click(h1.x + h1.width / 2, h1.y + h1.height / 2);
+  await composerFocused();
+  await page.click("#pop [data-act='elink']");
+  await page.waitForFunction(() => pop.hidden && document.querySelector(".spill")?.textContent.includes("Link copied"));
+  const copied = await clip(), el = decodeURIComponent(copied.match(/&el=(.*)$/)?.[1] || "");
+  assert.match(copied, new RegExp(`^${server.url}#frame=inbox\\.html&el=`));
+  assert.match(el, /^[ce]\d+$/, `the anchor form: ${copied}`);
+  assert.match(fs.readFileSync(path.join(dir, "inbox.html"), "utf8"), new RegExp(`<h1 data-cid="${el}">Inbox`));
+  assert.ok(!JSON.parse(fs.readFileSync(path.join(dir, "comments.json"))).threads.some((t) => t.id === el), "no thread is made");
+  await page.keyboard.press("v");
+  await page.evaluate(() => { fitRect(frames.get("ticket.html"), 0.5); Pill.dismiss(); });
+  await page.waitForFunction((el) => docOf(frames.get("inbox.html"))?.querySelector(`[data-cid="${el}"]`) || !frames.get("inbox.html").iframe, el); // reloaded with the tag, or released
+  await page.evaluate((h) => { location.hash = h; }, copied.slice(copied.indexOf("#")));
+  await page.waitForFunction(() => $("#mark").classList.contains("on"));
+  assert.ok(await marked({ file: "inbox.html", js: `doc.querySelector("h1")` }));
+  await page.evaluate(() => { select(null); unmark(); fitRect(frames.get("inbox.html"), 1); });
+  assert.deepEqual(errors, []);
+});
