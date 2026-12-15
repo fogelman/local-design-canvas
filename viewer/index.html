@@ -50,14 +50,27 @@
 </div>
 
 <aside id="panel" hidden>
-  <header><b>Comments</b><span class="grow"></span><div class="ptabs"><button data-f="open" class="on">Open</button><button data-f="resolved">Resolved</button></div></header>
+  <header><b>Comments</b><span class="grow"></span><div class="ptabs"><button data-f="open" class="on">Open</button><button data-f="questions" id="qTab" hidden>Questions <i id="qCount"></i></button><button data-f="resolved">Resolved</button></div></header>
   <div id="plist"></div>
 </aside>
 
 <div id="present" hidden>
-  <iframe></iframe>
-  <div class="bar"><button data-p="prev" title="Previous (←)"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button><span id="pTitle"></span><button data-p="next" title="Next (→)"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button><button data-p="close" title="Exit (Esc)"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <button class="pexit" data-p="close" title="Exit (Esc)"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>Exit</button>
+  <div class="bar">
+    <button data-p="out" title="Zoom out (−)"><svg viewBox="0 0 24 24"><path d="M6 12h12"/></svg></button>
+    <button data-p="fit" class="pct" title="Fit (Shift+1)">Fit</button>
+    <button data-p="in" title="Zoom in (+)"><svg viewBox="0 0 24 24"><path d="M6 12h12M12 6v12"/></svg></button>
+    <span class="sep pq-only"></span>
+    <button data-p="side" class="pq-only" title="Claude's questions (Q)"><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="M14.5 5v14"/></svg></button>
+  </div>
+  <aside class="pside" hidden>
+    <header><b>Claude's questions</b><span class="grow"></span><span class="pcount"></span><button data-p="side" title="Close (Q)"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
+    <div class="pq"></div>
+    <footer><button data-p="qback" class="btn2" title="Previous question (←)">Back</button><span class="grow"></span><button data-p="qskip" class="btn2">Skip</button><button data-p="qnext" class="next">Next</button></footer>
+  </aside>
 </div>
+
+<div id="asks" hidden><span class="dot"></span><span class="t"></span><button data-a="show">Show</button><button data-a="present" class="qsend"><svg viewBox="0 0 24 24"><path d="M8 5.5v13l10-6.5z"/></svg>Present</button></div>
 
 <div id="status"></div>
 <div id="pop" hidden></div>
@@ -68,6 +81,7 @@
 <script src="/_app/js/frames.js"></script>
 <script src="/_app/js/comments.js"></script>
 <script src="/_app/js/ui.js"></script>
+<script src="/_app/js/questions.js"></script>
 <script src="/_app/js/input.js"></script>
 <script src="/_app/js/main.js"></script>
 </body>

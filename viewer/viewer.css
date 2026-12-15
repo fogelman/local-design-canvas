@@ -173,14 +173,92 @@ body.hide-resolved .pin.resolved { display: none; }
 #pop .msg .imgs img { display: block; max-width: 100%; max-height: 180px; border-radius: 6px; border: 1px solid var(--line); }
 #plist .dim { color: var(--dim); }
 
-/* present */
-#present { position: fixed; inset: 0; z-index: 20; background: #111; overflow: hidden; }
-#present iframe { position: absolute; left: 50%; top: 50%; border: 0; background: #fff; box-shadow: 0 10px 40px rgba(0, 0, 0, .5); }
-#present .bar { position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 4px; padding: 3px; background: var(--pill); border: 1px solid var(--pill-line); border-radius: 10px; opacity: .3; transition: opacity .2s; }
-#present .bar:hover { opacity: 1; }
-#present .bar button { width: 30px; height: 30px; border-radius: 7px; display: grid; place-items: center; }
+/* present: one screen or several side by side on a stage that zooms and pans; Exit top left; zoom and the
+   questions button in the bar; Claude's questions in a sidebar on the right */
+/* present mode: the canvas with its toolbars put away; #present only holds Exit, the bar and the sidebar */
+#present { position: fixed; inset: 0; z-index: 20; pointer-events: none; }
+#present > * { pointer-events: auto; }
+body.presenting #left, body.presenting #right, body.presenting #panel, body.presenting #pins, body.presenting #asks,
+body.presenting .menu, body.presenting .frame .label a, body.presenting .frame .label .play { display: none !important; }
+body.presenting .frame:not(.pres), body.presenting #sections, body.presenting #hover,
+body.presenting .frame .grip, body.presenting .frame .size, body.presenting:not(.present-multi) .frame .label { display: none !important; }
+body.presenting { background: #111; }
+body[data-tool="interact"].space .frame .shield, body[data-tool="interact"].panning .frame .shield { display: block; }
+#present .bar { position: fixed; bottom: 14px; left: calc((100% - var(--side, 0px)) / 2); transform: translateX(-50%); display: flex; align-items: center; gap: 2px; padding: 3px; background: var(--pill); border: 1px solid var(--pill-line); border-radius: 10px; box-shadow: var(--shadow); }
+#present.side-open { --side: 380px; }
+#present .bar button { min-width: 30px; height: 30px; border-radius: 7px; display: grid; place-items: center; }
 #present .bar button:hover { background: var(--hov); }
-#pTitle { padding: 0 10px; color: var(--mid); white-space: nowrap; }
+#present .bar button.on { background: var(--on); }
+#present .bar .pct { padding: 0 6px; min-width: 48px; color: var(--mid); font-variant-numeric: tabular-nums; }
+#present .bar .sep { width: 1px; height: 18px; background: var(--pill-line); margin: 0 3px; }
+#present:not(.has-q) .pq-only { display: none; }
+#present .pexit { position: fixed; top: 12px; left: 12px; height: 32px; padding: 0 12px 0 8px; display: inline-flex; align-items: center; gap: 6px; background: var(--pill); border: 1px solid var(--pill-line); border-radius: 10px; box-shadow: var(--shadow); }
+#present .pexit:hover { background: var(--hov); }
+#present .pexit svg { width: 16px; height: 16px; }
+#present .pside { position: fixed; top: 10px; right: 10px; bottom: 10px; width: 360px; display: flex; flex-direction: column; background: var(--pill); border: 1px solid var(--pill-line); border-radius: 12px; box-shadow: var(--shadow); overflow: hidden; }
+#present .pside header { display: flex; align-items: center; gap: 8px; padding: 10px 10px 10px 14px; border-bottom: 1px solid var(--line); }
+#present .pside header button { width: 26px; height: 26px; border-radius: 6px; display: grid; place-items: center; color: var(--mid); }
+#present .pside header button:hover { background: var(--hov); color: var(--ink); }
+#present .pside header svg { width: 15px; height: 15px; }
+#present .pcount { color: var(--mid); font-size: 12px; font-variant-numeric: tabular-nums; }
+#present .pq { flex: 1; overflow-y: auto; padding: 14px 12px; }
+#present .pq .qtext { font-size: 15px; padding: 0 2px 12px; }
+#present .pside footer { display: flex; align-items: center; gap: 6px; padding: 10px 12px; border-top: 1px solid var(--line); }
+#present .pside footer .btn2 { height: 30px; padding: 0 12px; border-radius: 7px; color: var(--mid); }
+#present .pside footer .btn2:hover { background: var(--hov); color: var(--ink); }
+#present .pside footer .next:not(.qsend) { height: 30px; padding: 0 14px; border-radius: 7px; background: #444; font-weight: 500; }
+#present .pside footer .next:not(.qsend):hover:not(:disabled) { background: #4d4d4d; }
+#present .bar [data-p="side"] { position: relative; }
+#present .bar [data-p="side"].waiting::after { content: ""; position: absolute; top: 5px; right: 5px; width: 7px; height: 7px; border-radius: 50%; background: #d97757; }
+#present .pside footer button:disabled { opacity: .4; cursor: default; }
+
+/* Claude's questions: the ? pin, the card, the options (card and sidebar), the pill and the Questions tab */
+.pin.q { background: #d97757; font-size: 13px; }
+.pin.q.active { background: #d97757; box-shadow: 0 2px 8px rgba(0, 0, 0, .4), 0 0 0 2px #fff, 0 0 0 5px rgba(217, 119, 87, .35); }
+#pop[data-kind="question"] { width: 340px; }
+#pop .qcard { padding: 12px 12px 10px 14px; display: flex; flex-direction: column; gap: 10px; overflow-y: auto; }
+#pop .qcard .by { padding-right: 0; }
+#pop .qcard .qpres { width: auto; padding: 0 8px; gap: 5px; display: inline-flex; color: var(--ink); font-size: 12px; }
+#pop .qcard .qpres svg { width: 13px; height: 13px; }
+.qtext { line-height: 1.45; white-space: pre-wrap; word-wrap: break-word; }
+.opts { display: flex; flex-direction: column; gap: 6px; }
+.opt { display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 9px 10px 9px 12px; border: 1px solid var(--pill-line); border-radius: 10px; text-align: left; background: none; }
+.opt:hover { background: rgba(255, 255, 255, .03); }
+.opt.on { border-color: #5a5a5a; background: var(--hov); }
+.opt .r { flex: none; width: 16px; height: 16px; margin-top: 1px; border-radius: 50%; border: 1.5px solid var(--dim); }
+.opt.on .r { border: 5px solid var(--ink); }
+.opt.multi .r { border-radius: 4px; }
+.opt.multi.on .r { border: 0; background: var(--ink) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8.5l2.5 2.5L12 5.5' fill='none' stroke='%231a1a1a' stroke-width='2'/%3E%3C/svg%3E") center / 14px no-repeat; }
+.qrev { display: flex; flex-direction: column; gap: 6px; }
+.qri { display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 9px 10px; border: 1px solid var(--pill-line); border-radius: 10px; text-align: left; }
+.qri:hover { background: var(--hov); }
+.qri .ot { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.qri .od { color: var(--ink); font-size: 12px; font-weight: 500; }
+.qri .qrn { flex: none; width: 18px; color: var(--dim); font-variant-numeric: tabular-nums; }
+.qri .od.skipped { color: var(--dim); font-style: italic; }
+.qhint { margin: -6px 2px 10px; color: var(--mid); font-size: 12px; }
+.opt .ot { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.opt .od { color: var(--mid); font-size: 12px; }
+.opt .rec { margin-left: 6px; color: var(--mid); font-size: 11px; }
+.opt kbd, .qfoot kbd { flex: none; align-self: center; font: 11px ui-monospace, monospace; color: var(--dim); border: 1px solid var(--pill-line); border-radius: 4px; padding: 0 4px; }
+.qnote { width: 100%; resize: none; overflow: hidden; min-height: 38px; padding: 9px 10px 9px 12px; border: 1px solid var(--pill-line); border-radius: 10px; background: rgba(255, 255, 255, .02); color: var(--ink); font: inherit; line-height: 1.4; outline: none; margin-top: 4px; }
+.qnote:focus { border-color: #2f80ed; }
+.qsent { color: var(--mid); font-size: 12px; }
+.qfoot { display: flex; align-items: center; gap: 6px; }
+.qfoot .btn2 { height: 30px; padding: 0 12px; border-radius: 7px; color: var(--mid); }
+.qfoot .btn2:hover { background: var(--hov); color: var(--ink); }
+.qsend { height: 30px; padding: 0 14px; border-radius: 7px; background: #d97757; color: #fff; font-weight: 500; display: inline-flex; align-items: center; gap: 6px; }
+.qsend:hover:not(:disabled) { background: #e2876a; }
+.qsend:disabled { opacity: .45; cursor: default; }
+.qsend svg { width: 14px; height: 14px; fill: currentColor; stroke: none; }
+#asks { position: fixed; top: 10px; left: 50%; transform: translateX(-50%); z-index: 6; display: flex; align-items: center; gap: 8px; padding: 3px 3px 3px 12px; background: var(--pill); border: 1px solid var(--pill-line); border-radius: 10px; box-shadow: var(--shadow); white-space: nowrap; }
+#asks .t { font-weight: 500; padding-right: 4px; }
+#asks button:not(.qsend) { height: 30px; padding: 0 12px; border-radius: 7px; background: #444; font-weight: 500; }
+#asks button:not(.qsend):hover { background: #4d4d4d; }
+body:has(.spill-host > *) #asks { visibility: hidden; } /* the save bar and toasts sit in the same place */
+.dot, .qdot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #d97757; flex: none; }
+.qdot { margin-right: 6px; vertical-align: 1px; }
+#qCount:not(:empty) { margin-left: 4px; display: inline-block; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: #d97757; color: #fff; font: 600 10px/16px system-ui; font-style: normal; text-align: center; }
 
 /* status pill (js/pill.js), in the canvas's pill + modal-button style */
 .spill-host { position: fixed; inset: 10px 0 auto 0; z-index: 50; display: flex; justify-content: center; pointer-events: none; }

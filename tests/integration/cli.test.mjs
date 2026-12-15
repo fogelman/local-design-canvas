@@ -100,3 +100,50 @@ test("hook session-start reads the project from stdin and stays silent when ther
     try { assert.equal(canvas(["hook", "session-start"], { input: JSON.stringify({ cwd: empty }), env }).out, ""); } finally { cleanup(empty); }
   } finally { cleanup(project); }
 });
+
+test("ask: ids, Claude's own id, checks the screens, and the answer arrives through wait and comments", () => {
+  const dir = makeCanvas({ "a.html": page("A", `<button data-cid="c2">Assign</button>`), "b.html": page("B") });
+  try {
+    const r = canvas(["ask", "Where should Assign go?", "--id", "assign", "--on", "a.html#c2", "--option", "Menu | Reply stays alone", "--option", "Next to Reply", "--recommend", "1", "--dir", dir]);
+    assert.equal(r.code, 0, r.err);
+    assert.match(r.out, /^q1 asked on a\.html \(external id: assign\)/m);
+    assert.match(r.out, /the canvas isn't open/);
+    const q = JSON.parse(fs.readFileSync(path.join(dir, "comments.json"))).threads[0];
+    assert.equal(q.sel, `[data-cid="c2"]`);
+    assert.deepEqual(q.options[1], { label: "Next to Reply" });
+    const free = canvas(["ask", "Which columns?", "--option", "Status", "--option", "Owner", "--multi", "--dir", dir]);
+    assert.match(free.out, /^q2 asked$/m, "a question needn't be about a screen");
+    assert.equal(JSON.parse(fs.readFileSync(path.join(dir, "comments.json"))).threads[1].multi, true);
+    assert.match(canvas(["ask", "Again?", "--id", "assign", "--dir", dir]).out, /^q1 is already open/m);
+    assert.match(canvas(["ask", "Q", "--on", "nope.html", "--dir", dir]).err, /no screen nope\.html/);
+    assert.match(canvas(["ask", "Q", "--show", "a.html,zz.html", "--dir", dir]).err, /no screen zz\.html/);
+    assert.equal(canvas(["ask", "--dir", dir]).code, 1, "no question: usage");
+    assert.match(canvas(["comments", "--open", "--dir", dir]).out, /q1 · assign asked on a\.html, not answered yet/);
+
+    // the person answers (as the viewer does), then Claude reads it
+    const file = path.join(dir, "comments.json"), data = JSON.parse(fs.readFileSync(file));
+    data.threads[0].msgs.push({ by: "Ana", at: "", body: "and keep the badge", answer: { options: [0], labels: ["Menu"] }, claude: true });
+    fs.writeFileSync(file, JSON.stringify(data));
+    const w = canvas(["wait", "--settle", "0", "--dir", dir]);
+    assert.equal(w.code, 0);
+    assert.match(w.out, /^q1 · assign answered on a\.html: Menu$/m);
+    assert.match(w.out, /^  question: Where should Assign go\?$/m);
+    assert.match(w.out, /^  note: and keep the badge$/m);
+    assert.match(w.out, /1 answer\(s\) received; those questions are closed/);
+    assert.equal(JSON.parse(fs.readFileSync(file)).threads[0].status, "resolved");
+    assert.match(canvas(["comments", "--dir", dir]).out, /nothing waiting on Claude/);
+    const d2 = JSON.parse(fs.readFileSync(file)); // q2, skipped: Claude decides
+    d2.threads[1].msgs.push({ by: "Ana", at: "", body: "", skipped: true, claude: true });
+    fs.writeFileSync(file, JSON.stringify(d2));
+    assert.match(canvas(["comments", "--dir", dir]).out, /^q2 skipped: no answer, decide yourself$/m);
+  } finally { cleanup(dir); }
+});
+
+test("comments hands over answered questions and closes them; ask on another page prints page/qN", () => {
+  const dir = makeCanvas({ "a.html": page("A"), "m/b.html": page("B"), "comments.json": { threads: [{ id: "q1", kind: "question", frame: "a.html", status: "open", options: [], msgs: [{ by: "Claude", at: "", body: "Name?" }, { by: "Ana", at: "", body: "Inbox", claude: true }] }] } });
+  try {
+    assert.match(canvas(["comments", "--dir", dir]).out, /^q1 answered on a\.html: Inbox$/m);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(dir, "comments.json"))).threads[0].status, "resolved");
+    assert.match(canvas(["ask", "Mobile?", "--on", "m/b.html", "--dir", dir]).out, /^m\/q1 asked on m\/b\.html/m);
+  } finally { cleanup(dir); }
+});

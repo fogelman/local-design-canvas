@@ -214,10 +214,12 @@ const num = (t) => String(t.id).replace(/^c/, "");
 function renderPins() {
   const all = draft ? [...threads, { id: "draft", draft: true, ...draft }] : threads;
   pinsEl.innerHTML = all.map((t) => {
+    const q = t.kind === "question";
+    if (q && (t.status !== "open" || !t.frame)) return ""; // a question about no screen has no pin: the pill and the sidebar show it
     const p = pinPos(t);
     if (!p) return "";
-    const cls = ["pin", t.status === "resolved" && "resolved", openThread === t.id && "active", t.draft && "draft"].filter(Boolean).join(" ");
-    return `<div class="${cls}" data-id="${t.id}" style="left:${p.x}px;top:${p.y}px;transform:scale(var(--inv))">${t.draft ? "+" : num(t)}</div>`;
+    const cls = ["pin", q && "q", t.status === "resolved" && "resolved", openThread === t.id && "active", t.draft && "draft"].filter(Boolean).join(" ");
+    return `<div class="${cls}" data-id="${t.id}" style="left:${p.x}px;top:${p.y}px;transform:scale(var(--inv))">${t.draft ? "+" : q ? "?" : num(t)}</div>`;
   }).join("");
   placePop();
 }
@@ -260,6 +262,8 @@ setInterval(tickPop, 15000);
 function renderPop() {
   const t = draft ? { ...draft, id: "draft", msgs: [], draft: true } : threads.find((x) => x.id === openThread);
   if (!t) { pop.hidden = true; return; }
+  if (t.kind === "question") return renderQuestionCard(t);
+  pop.dataset.kind = "";
   const where = [t.frame && frames.get(t.frame)?.title, t.text && `“${t.text}”`].filter(Boolean).join(" › ") || "Canvas";
   // Redraws happen whenever comments or frames change on disk (e.g. Claude replying). If this same thread or draft is
   // already open, keep what the user is typing: text, cursor, focus and the message list's scroll.
@@ -457,12 +461,13 @@ pop.addEventListener("change", (e) => {
   pop.querySelector("textarea").focus();
 });
 pop.addEventListener("input", (e) => {
-  if (e.target.tagName !== "TEXTAREA") return;
+  if (e.target.tagName !== "TEXTAREA" || pop.dataset.kind === "question") return; // the question card has its own (questions.js)
   e.target.style.height = "auto"; e.target.style.height = `${e.target.scrollHeight}px`;
   pop.querySelector("form .go").disabled = !canSend() || sending;
   fieldState();
 });
 pop.addEventListener("keydown", (e) => {
+  if (pop.dataset.kind === "question") { questionCardKey(e); e.stopPropagation(); return; }
   if (e.key === "Enter" && !e.shiftKey && e.target.tagName === "TEXTAREA") { e.preventDefault(); pop.querySelector("form").requestSubmit(); }
   if (e.key === "Escape") closePop();
   e.stopPropagation();
@@ -502,11 +507,12 @@ pop.addEventListener("submit", async (e) => {
 
 // ---------- panel ----------
 function renderPanel() {
-  const open = threads.filter((t) => t.status !== "resolved").length;
+  const open = threads.filter((t) => t.status !== "resolved" && t.kind !== "question").length;
   $("#openCount").textContent = open || "";
   document.body.classList.toggle("hide-resolved", $("#panel").hidden || panelFilter !== "resolved");
   if ($("#panel").hidden) return;
-  const list = threads.filter((t) => (panelFilter === "resolved") === (t.status === "resolved")).reverse();
+  if (panelFilter === "questions") return renderQuestionList();
+  const list = threads.filter((t) => t.kind !== "question" && (panelFilter === "resolved") === (t.status === "resolved")).reverse();
   $("#plist").innerHTML = list.length ? list.map((t) => `<div class="pitem${openThread === t.id ? " on" : ""}" data-id="${t.id}">
       <div class="where">#${num(t)} · ${esc([t.frame && frames.get(t.frame)?.title || t.frame, t.text && `“${t.text}”`].filter(Boolean).join(" › ") || "Canvas")}</div>
       <div class="first"><b>${esc(t.msgs[0]?.by)}</b> ${esc(t.msgs[0]?.body)}${t.msgs[0]?.images?.length ? ` <span class="dim">· ${t.msgs[0].images.length === 1 ? "image" : `${t.msgs[0].images.length} images`}</span>` : ""}</div>
@@ -522,4 +528,7 @@ $(".ptabs").addEventListener("click", (e) => {
   document.querySelectorAll(".ptabs button").forEach((x) => x.classList.toggle("on", x === b));
   renderPanel(); renderPins();
 });
-$("#plist").addEventListener("click", (e) => { const it = e.target.closest(".pitem"); if (it) openThreadById(it.dataset.id, true); });
+$("#plist").addEventListener("click", (e) => {
+  const it = e.target.closest(".pitem"), t = it && threads.find((x) => x.id === it.dataset.id);
+  if (t && t.kind === "question" && !t.frame) presentQuestions(t.id); else if (it) openThreadById(it.dataset.id, true);
+});

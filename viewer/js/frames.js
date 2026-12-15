@@ -38,6 +38,7 @@ function renderFrames(list) {
     all.then(() => framesEl.classList.remove("pending"));
   }
   for (const [file, cur] of frames) if (!seen.has(file)) { cur.el.remove(); frames.delete(file); }
+  if (presenting >= 0) layoutSlides(); // a screen presented may have moved or changed size
   scheduleCull();
   queueSnaps();
 }
@@ -457,7 +458,7 @@ function cull() {
   const mx = innerWidth * MARGIN / pan.k, my = innerHeight * MARGIN / pan.k;
   const a = toWorld(0, 0), b = toWorld(innerWidth, innerHeight);
   const cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2, now = Date.now();
-  const wanted = [...frames.values()]
+  const wanted = presenting >= 0 ? PV.files.map((x) => frames.get(x)).filter(Boolean) : [...frames.values()]
     .filter((f) => f.x < b.x + mx && f.x + f.w > a.x - mx && f.y < b.y + my && f.y + f.h > a.y - my && f.w * pan.k >= MIN_PX)
     .filter((f) => pan.k >= LIVE_K || tool === "interact" || !exact(f))
     .map((f) => ({ f, d: Math.hypot(f.x + f.w / 2 - cx, f.y + f.h / 2 - cy) }))
@@ -496,6 +497,9 @@ function onFrameLoad(f) {
   win.addEventListener("scroll", renderPins, { passive: true });
   win.addEventListener("wheel", (e) => zoomFromFrame(f, e), { passive: false });
   win.addEventListener("pointermove", (e) => mouseInFrame(f, e), { passive: true });
+  // present mode: its keys work from inside a screen too (← →, Esc, Q, zoom), unless the person is typing
+  win.addEventListener("keydown", (e) => { if (presenting >= 0 && presentKeys(e)) e.stopImmediatePropagation(); }, true);
+  win.addEventListener("keyup", (e) => { if (e.code === "Space") { spaceDown = false; document.body.classList.remove("space"); } });
   // A screen can take the focus by itself (an autofocus field, a script). Outside interact mode its keys belong to the
   // canvas: hand the focus back and replay the key there, so C, +, - and Space keep working.
   for (const type of ["keydown", "keyup"]) win.addEventListener(type, (e) => {
@@ -512,6 +516,7 @@ function onFrameLoad(f) {
     const target = frameForHref(e.target.closest?.("a[href]")?.href);
     if (!target) return;
     e.preventDefault();
+    if (presenting >= 0) return presentFiles([target.file]);
     select(target.file);
     fitRect(target, 2);
   }, true);
@@ -528,7 +533,7 @@ const stale = new Set();
 let staleApp = false; // the viewer itself was updated: a full page reload is waiting
 function busy() {
   const ta = pop.hidden ? null : pop.querySelector("textarea");
-  return !!draft || !!(ta && ta.value.trim()) || attach.items.length > 0 || tool === "interact";
+  return !!draft || !!(ta && ta.value.trim()) || attach.items.length > 0 || (tool === "interact" && presenting < 0);
 }
 function requestReload(f) {
   if (f.iframe && busy()) { stale.add(f.file); f.el.classList.add("stale"); return renderStale(); }

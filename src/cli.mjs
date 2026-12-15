@@ -2,11 +2,11 @@
 // Command-line entry point (npm bin, and bin/canvas for the plugin).
 import fs from "node:fs";
 import path from "node:path";
-import { LAYOUT, pageDir, readJSON, writeJSON } from "./store.mjs";
-import { allThreads, answer, message, saveImage, claim, claimed, now, queued, splitId, updateThread, waitForQueue, waiting } from "./threads.mjs";
+import { LAYOUT, htmlFiles, pageDir, readJSON, writeJSON } from "./store.mjs";
+import { allThreads, answer, askQuestion, isQuestion, message, saveImage, claim, claimed, now, queued, splitId, updateThread, waitForQueue, waiting } from "./threads.mjs";
 import { listComponents } from "./components.mjs";
 import { sessionNote } from "./hook.mjs";
-import { serve } from "./server.mjs";
+import { openUrl, serve } from "./server.mjs";
 import { supervise } from "./supervisor.mjs";
 import { running } from "./registry.mjs";
 import { shot } from "./shot.mjs";
@@ -38,6 +38,7 @@ function printThreads(dir, mode, given) {
     const pre = t.page ? `${t.page}/` : "";
     const source = readJSON(path.join(pageDir(dir, t.page), LAYOUT), {}).source;
     if (source && !noted.has(t.page)) { noted.add(t.page); console.log(`# ${t.page || "page 1"}: ${source}`); }
+    if (isQuestion(t)) { printQuestion(t, pre, mode); continue; }
     const where = [t.frame ? pre + t.frame : `${pre || "page 1 "}canvas (${t.x},${t.y})`, t.ds ? `⟨${t.ds}⟩` : t.sel].filter(Boolean).join(" › ");
     console.log(`${pre}${t.id}${mode === "all" ? ` [${t.status}]` : claimed(t) && !given ? " [working]" : ""} ${where}${t.text ? ` "${t.text}"` : ""}`);
     for (const m of t.msgs) {
@@ -45,6 +46,25 @@ function printThreads(dir, mode, given) {
       for (const img of m.images || []) console.log(`    image: ${path.join(pageDir(dir, t.page), img)}`); // absolute, to Read
     }
   }
+}
+
+// A question: what Claude asked, and the answer once there is one (the newest message sent to Claude).
+function printQuestion(t, pre, mode) {
+  const ids = `${pre}${t.id}${t.ext ? ` · ${t.ext}` : ""}`, a = t.msgs.findLast((m) => m.claude);
+  const on = t.frame ? ` on ${pre}${t.frame}` : "";
+  if (!a) return console.log(`${ids}${mode === "all" ? ` [${t.status}]` : ""} asked${on}, not answered yet: "${t.msgs[0].body}"`);
+  if (a.skipped) return console.log(`${ids} skipped${on}: no answer, decide yourself\n  question: ${t.msgs[0].body}`);
+  console.log(`${ids} answered${on}: ${a.answer ? (a.answer.labels || [a.answer.label]).join(", ") : a.body}`);
+  console.log(`  question: ${t.msgs[0].body}`);
+  if (a.answer && a.body) console.log(`  note: ${a.body.replace(/\n/g, "\n    ")}`);
+}
+
+// The address of a question in the served canvas, or null when the canvas isn't open.
+function questionUrl(dir, page, t, present) {
+  const srv = running().find((e) => path.resolve(e.dir) === path.resolve(dir));
+  if (!srv) return null;
+  const qs = new URLSearchParams({ id: t.id, ...(t.ext && { "external-id": t.ext }), ...(present && { present: "1" }) });
+  return `${srv.url}?${qs}${page ? `#page=${encodeURIComponent(page)}` : ""}`;
 }
 
 function flag(args, name) {
@@ -71,6 +91,10 @@ const HELP = `canvas — offline design canvas with comment threads
   canvas wait [--settle 8] [--timeout s] [--dir d]   block until comments are queued for Claude, claim and print them
   canvas reply <id> <text> [--image f.png]… [--resolve] [--by name] [--dir d]   (images: png, jpg, gif, webp)
   canvas shot <frame|id> [--out f.png] [--scale 2] [--dir d]   PNG of one frame (or a thread's frame)
+  canvas ask <question> [--id your-id] [--on frame.html[#cid]] [--sel css] [--option "Label | description"]… [--multi]
+             [--recommend N] [--show a.html,b.html] [--open] [--present] [--dir d]
+                                        ask the person; prints the question's id (q1…) and its link. The answer comes
+                                        through \`canvas wait\` (or \`canvas comments\`), and that closes the question
   canvas resolve <id> [--dir d]         mark thread resolved
   canvas reopen <id> [--dir d]
 
@@ -124,7 +148,9 @@ else if (cmd === "list" || cmd === "ls") {
   if (!ds && !fs.existsSync(path.join(dir, "styles.css"))) fs.writeFileSync(path.join(dir, "styles.css"), "* { box-sizing: border-box; }\nbody { margin: 0; font: 14px/1.4 system-ui, sans-serif; }\n");
   console.log(file);
 } else if (cmd === "comments") {
-  printThreads(dirOf(dirFlag), flag(args, "--all") ? "all" : flag(args, "--open") ? "open" : "claude");
+  const dir = dirOf(dirFlag), mode = flag(args, "--all") ? "all" : flag(args, "--open") ? "open" : "claude";
+  printThreads(dir, mode);
+  if (mode === "claude") claim(dir, allThreads(dir).filter((t) => isQuestion(t) && waiting(t))); // Claude has these answers now: close them
 } else if (cmd === "hook") {
   // SessionStart hook: stdin is the hook's JSON ({ cwd, … }); stdout becomes session context (empty when nothing to say)
   let input = {};
@@ -157,7 +183,8 @@ else if (cmd === "list" || cmd === "ls") {
   printThreads(dir, "claude", list);
   const shown = path.relative(process.cwd(), dir) || ".";
   const where = shown.startsWith("..") ? dir : shown; // relative only when it stays inside the cwd
-  console.log(`\n${list.length} thread(s) claimed. Answer each with \`canvas reply <id> "…" [--resolve] --dir ${where}\`, then run \`canvas wait --dir ${where}\` again.`);
+  const nq = list.filter(isQuestion).length, nc = list.length - nq;
+  console.log(`\n${[nc && `${nc} thread(s) claimed. Answer each with \`canvas reply <id> "…" [--resolve] --dir ${where}\``, nq && `${nq} answer(s) received; those questions are closed`].filter(Boolean).join(". ")}. Then run \`canvas wait --dir ${where}\` again.`);
 } else if (cmd === "reply") {
   const resolve = flag(args, "--resolve");
   const by = flag(args, "--by");
@@ -172,6 +199,31 @@ else if (cmd === "list" || cmd === "ls") {
   const again = newer.some((m) => m.claude);
   console.log(`${id} replied${resolve && t.status === "resolved" ? " + resolved" : ""}`);
   if (newer.length) console.log(`\n${newer.length} newer message(s) arrived while you worked${again ? ", so the thread is queued again (not resolved)" : ""}:\n${newer.map((m) => `  ${m.by}: ${m.body}`).join("\n")}`);
+} else if (cmd === "ask") {
+  const ext = flag(args, "--id"), on = flag(args, "--on"), selFlag = flag(args, "--sel"), rec = flag(args, "--recommend"), showFlag = flag(args, "--show");
+  const open = flag(args, "--open"), present = flag(args, "--present"), multi = flag(args, "--multi");
+  const options = [];
+  for (let o; (o = flag(args, "--option")) !== undefined;) options.push(o);
+  const question = args.slice(1).join(" ").trim();
+  const bad = [ext, on, selFlag, rec, showFlag].some((v) => v === true) || options.some((o) => o === true);
+  if (!question || bad) { console.error('usage: canvas ask "<question>" [--id your-id] [--on frame.html[#cid]] [--option "Label | description"]… [--multi] [--recommend N] [--show a.html,b.html] [--open] [--present]'); process.exit(1); }
+  const dir = dirOf(dirFlag);
+  // --on checkout/cart.html#c2 → page "checkout", frame "cart.html", the element tagged data-cid="c2"
+  const [file, cid] = typeof on === "string" ? on.split("#") : [];
+  const page = file?.includes("/") ? path.dirname(file) : "", frame = file ? path.basename(file) : null;
+  const pd = (() => { try { return pageDir(dir, page); } catch (e) { console.error(e.message); process.exit(1); } })();
+  const screens = new Set(htmlFiles(pd));
+  const show = typeof showFlag === "string" ? showFlag.split(",").map((f) => f.trim()).filter(Boolean) : [];
+  const missing = [frame, ...show].filter((f) => f && !screens.has(f));
+  if (missing.length) { console.error(`no screen ${missing.join(", ")} in ${pd}`); process.exit(1); }
+  let t;
+  try { t = askQuestion(pd, { question, ext: typeof ext === "string" ? ext : undefined, frame, sel: typeof selFlag === "string" ? selFlag : cid ? `[data-cid="${cid}"]` : null, options, recommend: rec ? +rec - 1 : undefined, show, multi: !!multi }); }
+  catch (e) { console.error(e.message); process.exit(1); }
+  const id = `${page ? `${page}/` : ""}${t.id}`, url = questionUrl(dir, page, t, present);
+  console.log(`${id} ${t.existing ? "is already open" : "asked"}${frame ? ` on ${page ? `${page}/` : ""}${frame}` : ""}${t.ext ? ` (external id: ${t.ext})` : ""}`);
+  console.log(url || `the canvas isn't open: start it with \`canvas open ${path.relative(process.cwd(), dir) || "."} --no-open\` in the background to get a link`);
+  if (open && url) openUrl(url);
+  console.log("The answer comes through `canvas wait` (or `canvas comments`).");
 } else if (cmd === "shot") {
   const out = flag(args, "--out"), scale = flag(args, "--scale") || 1;
   if (!args[1]) { console.error("usage: canvas shot <frame|thread-id> [--out file.png] [--scale 2]"); process.exit(1); }

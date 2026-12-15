@@ -6,7 +6,7 @@ import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 import { LAYOUT, assetsVersion, fileVersion, me, pageDir, pages, readJSON, state, writeJSON } from "./store.mjs";
-import { MAX_IMAGE, addThread, deleteThread, linkAnchor, message, saveImage, updateThread } from "./threads.mjs";
+import { MAX_IMAGE, addThread, answerQuestions, deleteThread, linkAnchor, message, saveImage, updateThread } from "./threads.mjs";
 import { expandFile } from "./components.mjs";
 import { watchTree } from "./watch.mjs";
 import { register } from "./registry.mjs";
@@ -60,6 +60,12 @@ w.__canvasPending=()=>ids.size+n})()</script>`;
 export function withPending(html) {
   const m = html.match(/<head\b[^>]*>/i) || html.match(/<html\b[^>]*>/i) || html.match(/^\s*<!doctype[^>]*>/i);
   return m ? html.slice(0, m.index + m[0].length) + PENDING + html.slice(m.index + m[0].length) : PENDING + html;
+}
+
+// Open a URL in the person's browser (the canvas, or a question in it).
+export function openUrl(url) {
+  const [cmd, args] = process.platform === "darwin" ? ["open", [url]] : process.platform === "win32" ? ["cmd", ["/c", "start", "", url.replace(/&/g, "^&")]] : ["xdg-open", [url]];
+  try { spawn(cmd, args, { stdio: "ignore", detached: true }).on("error", () => {}).unref(); } catch {}
 }
 
 export function serve(dir, port, link = "") {
@@ -134,6 +140,7 @@ export function serve(dir, port, link = "") {
       }
       if (p === "/_api/threads" && req.method === "POST") return json(addThread(base, await body(req)));
       if (p === "/_api/anchor" && req.method === "POST") return json({ el: linkAnchor(base, await body(req)) }); // a link to an element
+      if (p === "/_api/answers" && req.method === "POST") { const b = await body(req); return json(answerQuestions(base, b.answers, b.by)); }
       if (p === "/_api/images" && req.method === "POST") return json({ path: saveImage(base, await rawBody(req, MAX_IMAGE)) });
       const m = p.match(/^\/_api\/threads\/([\w-]+)\/(reply|status|move|delete)$/);
       if (m && req.method === "POST") {
@@ -171,10 +178,7 @@ export function serve(dir, port, link = "") {
     const url = `http://localhost:${got}/`, at = url + link; // link: a deep link from `canvas open --frame/--section`
     console.log(`canvas: ${dir}\n  ${at}`);
     register({ dir, port: got, url });
-    if (!process.argv.includes("--no-open")) {
-      const [cmd, args] = process.platform === "darwin" ? ["open", [at]] : process.platform === "win32" ? ["cmd", ["/c", "start", "", at.replace(/&/g, "^&")]] : ["xdg-open", [at]];
-      try { spawn(cmd, args, { stdio: "ignore", detached: true }).on("error", () => {}).unref(); } catch {}
-    }
+    if (!process.argv.includes("--no-open")) openUrl(at);
   };
   const busy = (p) => { if (p) console.log(`port ${p} busy, trying ${p + 1}`); listen(p ? p + 1 : 0); };
   const listen = (p) => {

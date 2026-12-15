@@ -268,24 +268,97 @@ function restoreView() {
 }
 
 // ---------- present ----------
-let presenting = -1;
+// Present mode shows screens as slides: only the screen presented (or the screens a question shows, side by side) on a
+// plain background, live and usable, the rest of the canvas hidden. It runs on the canvas itself, so zoom and pan work
+// as there. ← → steps through the screens and a link to another screen goes there. Claude's questions open
+// in a sidebar (questions.js). Esc or ✕ Exit puts the canvas back as it was.
+let presenting = -1; // index in order() of the screen presented, −1 when not presenting
+const PV = { files: [], side: false, was: null }; // was: the tool and the view to go back to
+const presentEl = $("#present");
+const SIDE_W = 380;
 const order = () => [...frames.values()].sort((a, b) => (Math.abs(a.y - b.y) > 200 ? a.y - b.y : a.x - b.x));
-function present(i) {
-  const list = order();
-  if (!list.length) return;
-  if (i === undefined) {
-    const c = toWorld(innerWidth / 2, innerHeight / 2);
-    i = selected ? list.findIndex((f) => f.file === selected) : list.map((f, j) => [Math.hypot(f.x + f.w / 2 - c.x, f.y + f.h / 2 - c.y), j]).sort((a, b) => a[0] - b[0])[0][1];
-  }
-  presenting = (i + list.length) % list.length;
-  const f = list[presenting], ifr = $("#present iframe");
-  const k = Math.min((innerWidth - 48) / f.w, (innerHeight - 96) / f.h, 1);
-  Object.assign(ifr.style, { width: `${f.w}px`, height: `${f.h}px`, transform: `translate(-50%, -50%) scale(${k})` });
-  if (ifr.dataset.file !== f.file) { ifr.dataset.file = f.file; ifr.src = src(f.file); }
-  $("#pTitle").textContent = `${f.title} · ${presenting + 1}/${list.length}`;
-  $("#present").hidden = false;
+// the screen to start from: the selected one, else the one nearest the middle of the view
+function nearestScreen() {
+  const list = order(), c = toWorld(innerWidth / 2, innerHeight / 2);
+  if (!list.length) return -1;
+  const i = selected ? list.findIndex((f) => f.file === selected) : -1;
+  return i >= 0 ? i : list.map((f, j) => [Math.hypot(f.x + f.w / 2 - c.x, f.y + f.h / 2 - c.y), j]).sort((a, b) => a[0] - b[0])[0][1];
 }
-function stopPresent() { presenting = -1; $("#present").hidden = true; const ifr = $("#present iframe"); ifr.src = "about:blank"; ifr.dataset.file = ""; }
+function present(i = nearestScreen()) {
+  const list = order();
+  if (!list.length) return startPresent();
+  presentFiles([list[(i + list.length) % list.length].file]);
+}
+function startPresent() {
+  if (presenting >= 0) return;
+  PV.was = { tool, pan: { ...pan } };
+  presenting = Math.max(0, nearestScreen());
+  closePop(); closeMenus(); select(null);
+  setTool("interact");
+  document.body.classList.add("presenting");
+  presentEl.hidden = false;
+  renderPins();
+  renderQuestions?.();
+}
+// Show these screens: the view fits them, beside the sidebar when it's open.
+function presentFiles(files) {
+  startPresent();
+  files = files.filter((f) => frames.has(f));
+  if (files.length) {
+    const i = order().findIndex((f) => f.file === files[0]);
+    if (i >= 0) presenting = i;
+    PV.files = files;
+    layoutSlides();
+    fitPresent();
+    for (const f of files) focusFrame(frames.get(f));
+  }
+  renderPresentChrome?.();
+}
+const presentW = () => innerWidth - (PV.side ? SIDE_W : 0);
+// The slide: the screens shown get the class "pres" (everything else is hidden) and sit side by side from where the
+// first one is, moved only on screen (a transform: the canvas layout doesn't change, and live pages don't reload).
+const SLIDE_GAP = 80;
+let slide = null; // { x, y, w, h } of the screens shown, in canvas units
+function layoutSlides() {
+  for (const f of frames.values()) { f.el.classList.remove("pres"); f.el.style.transform = ""; }
+  const fs = presenting >= 0 ? PV.files.map((f) => frames.get(f)).filter(Boolean) : [];
+  document.body.classList.toggle("present-multi", fs.length > 1);
+  slide = null;
+  if (!fs.length) return;
+  const x0 = fs[0].x, y0 = fs[0].y;
+  let x = x0;
+  for (const f of fs) {
+    f.el.classList.add("pres");
+    f.el.style.transform = `translate(${x - f.x}px,${y0 - f.y}px)`;
+    x += f.w + SLIDE_GAP;
+  }
+  slide = { x: x0, y: y0, w: x - SLIDE_GAP - x0, h: Math.max(...fs.map((f) => f.h)) };
+}
+function fitPresent() {
+  if (slide) fitRect(slide, 1, PV.side ? SIDE_W : 0);
+}
+// the sidebar takes the right of the window: what's in view moves over so it stays in the middle of what's left
+function setSide(open) {
+  if (PV.side === open) return;
+  PV.side = open;
+  pan.x += open ? -SIDE_W / 2 : SIDE_W / 2;
+  apply();
+}
+function stopPresent() {
+  if (presenting < 0) return;
+  presenting = -1;
+  presentEl.hidden = true;
+  document.body.classList.remove("presenting", "space");
+  spaceDown = false;
+  const was = PV.was;
+  Object.assign(PV, { files: [], side: false, was: null });
+  layoutSlides();
+  setTool(was?.tool || "move");
+  if (was) { pan = was.pan; apply(); }
+  renderPins();
+  renderPresentChrome?.();
+  renderQuestions?.();
+}
 $("#presentBtn").addEventListener("click", () => present());
 framesEl.addEventListener("click", (e) => {
   const b = e.target.closest(".label .play");
@@ -293,19 +366,13 @@ framesEl.addEventListener("click", (e) => {
   const f = frames.get(b.closest(".frame").dataset.file);
   present(order().indexOf(f));
 });
-$("#present .bar").addEventListener("click", (e) => {
+presentEl.addEventListener("click", (e) => {
   const a = e.target.closest("[data-p]")?.dataset.p;
-  if (a === "prev") present(presenting - 1); if (a === "next") present(presenting + 1); if (a === "close") stopPresent();
-});
-$("#present iframe").addEventListener("load", (e) => {
-  try {
-    const win = e.target.contentWindow;
-    win.addEventListener("keydown", presentKeys);
-    // links between frames play like a prototype: follow them, then sync size, title and position
-    const f = frameForHref(win.location.href);
-    const list = order(), i = f ? list.indexOf(f) : -1;
-    if (i >= 0 && i !== presenting) { e.target.dataset.file = f.file; present(i); }
-  } catch {}
+  if (a === "close") stopPresent();
+  else if (a === "in") zoomAt(pan.k * 1.25, presentW() / 2, innerHeight / 2);
+  else if (a === "out") zoomAt(pan.k / 1.25, presentW() / 2, innerHeight / 2);
+  else if (a === "fit") fitPresent();
+  else if (a) questionAction?.(a);
 });
 // a URL inside the canvas → the frame on this page it shows (or null)
 function frameForHref(href) {
@@ -318,12 +385,27 @@ function frameForHref(href) {
     return (file && frames.get(file)) || null;
   } catch { return null; }
 }
+// Present-mode keys, from the window or from inside a screen. True when it used the key.
 function presentKeys(e) {
-  if (presenting < 0) return false;
-  if (e.key === "Escape") stopPresent();
-  else if (e.key === "ArrowRight" || e.key === "PageDown") present(presenting + 1);
-  else if (e.key === "ArrowLeft" || e.key === "PageUp") present(presenting - 1);
-  else return true;
+  if (e.target?.matches?.("textarea, input, select, [contenteditable], [contenteditable] *")) { // typing: only Esc, to stop typing
+    if (e.key === "Escape") { e.target.blur(); e.preventDefault(); return true; }
+    return false;
+  }
+  const k = e.key;
+  if (e.code === "Space") { if (!spaceDown) { spaceDown = true; document.body.classList.add("space"); } }
+  else if (k === "Escape") stopPresent();
+  else if ((e.ctrlKey || e.metaKey) && (k === "=" || k === "+")) zoomAt(pan.k * 1.25);
+  else if ((e.ctrlKey || e.metaKey) && k === "-") zoomAt(pan.k / 1.25);
+  else if ((e.ctrlKey || e.metaKey) && k === "0") zoomAt(1);
+  else if (e.ctrlKey || e.metaKey || e.altKey) return false;
+  else if (e.shiftKey && e.code === "Digit1") fitPresent();
+  else if (e.shiftKey && e.code === "Digit0") zoomAt(1);
+  else if (k === "+" || k === "=") zoomAt(pan.k * 1.25);
+  else if (k === "-") zoomAt(pan.k / 1.25);
+  else if (questionKeys?.(e)) {}
+  else if (k === "ArrowRight" || k === "PageDown") present(presenting + 1);
+  else if (k === "ArrowLeft" || k === "PageUp") present(presenting - 1);
+  else return false;
   e.preventDefault();
   return true;
 }

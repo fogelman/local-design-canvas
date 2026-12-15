@@ -72,24 +72,47 @@ function wheelZoom(e) {
   const dy = e.deltaMode ? e.deltaY * 20 : e.deltaY;
   return pan.k * Math.exp(-Math.max(-20, Math.min(20, dy)) * 0.01);
 }
+// a plain wheel pans (Shift turns it sideways)
+const wheelXY = (e) => (e.shiftKey && !e.deltaX ? [e.deltaY, 0] : [e.deltaX, e.deltaY]);
+function wheelPan(e) {
+  const m = e.deltaMode ? 20 : 1, [dx, dy] = wheelXY(e);
+  pan.x -= dx * m; pan.y -= dy * m;
+  apply();
+}
 view.addEventListener("wheel", (e) => {
   e.preventDefault();
   if (e.ctrlKey || e.metaKey) zoomAt(wheelZoom(e), e.clientX, e.clientY);
-  else { const m = e.deltaMode ? 20 : 1; pan.x -= (e.shiftKey && !e.deltaX ? e.deltaY : e.deltaX) * m; pan.y -= (e.shiftKey && !e.deltaX ? 0 : e.deltaY) * m; apply(); }
+  else wheelPan(e);
 }, { passive: false });
 // Ctrl/⌘ + wheel (and a trackpad pinch) anywhere else, such as the comment box, the panel or the toolbars, would
 // zoom the browser tab around its corner instead of the canvas at the pointer: zoom the canvas there too.
 addEventListener("wheel", (e) => {
   if (!(e.ctrlKey || e.metaKey) || view.contains(e.target)) return;
   e.preventDefault();
-  if ($("#modal").hidden && presenting < 0) zoomAt(wheelZoom(e), e.clientX, e.clientY);
+  if ($("#modal").hidden) zoomAt(wheelZoom(e), e.clientX, e.clientY);
 }, { passive: false });
-// the same from inside a live screen (interact mode): its point, mapped to the window
+// The wheel inside a live screen (interact and present mode). Ctrl/⌘ zooms the canvas at that point. A plain wheel
+// scrolls the page while it can go that way, and pans the canvas once it can't (a page that doesn't scroll, or the
+// end of one): the wheel always does something.
 function zoomFromFrame(f, e) {
-  if (!(e.ctrlKey || e.metaKey)) return;
+  if (e.ctrlKey || e.metaKey) {
+    e.preventDefault();
+    mouseInFrame(f, e);
+    return zoomAt(wheelZoom(e), mouse.x, mouse.y);
+  }
+  if (pageScrolls(e)) return;
   e.preventDefault();
-  mouseInFrame(f, e);
-  zoomAt(wheelZoom(e), mouse.x, mouse.y);
+  wheelPan(e);
+}
+function pageScrolls(e) {
+  const [dx, dy] = wheelXY(e);
+  for (let el = e.target; el?.nodeType === 1; el = el.parentElement) {
+    const doc = el.ownerDocument, root = el === doc.scrollingElement || el === doc.body, s = doc.defaultView.getComputedStyle(el);
+    const can = (o) => (root ? o !== "hidden" && o !== "clip" : /auto|scroll|overlay/.test(o));
+    if (dy && can(s.overflowY) && (dy > 0 ? el.scrollTop + el.clientHeight < el.scrollHeight - 1 : el.scrollTop > 0)) return true;
+    if (dx && can(s.overflowX) && (dx > 0 ? el.scrollLeft + el.clientWidth < el.scrollWidth - 1 : el.scrollLeft > 0)) return true;
+  }
+  return false;
 }
 // the mouse over a live screen (interact mode), in window px
 function mouseInFrame(f, e) {
@@ -111,8 +134,9 @@ addEventListener("scroll", unscroll);
 // ---------- keys ----------
 addEventListener("keydown", (e) => {
   if (!$("#modal").hidden) return; // the modal owns the keyboard
-  if (presentKeys(e)) return;
+  if (presenting >= 0) return void presentKeys(e);
   if (e.target.matches?.("textarea, input")) return;
+  if (!pop.hidden && pop.dataset.kind === "question" && /^([1-9]|Enter)$/.test(e.key)) return questionCardKey(e); // a question card is open: 1–9 pick, Enter answers
   if (e.code === "Space" && !spaceDown) { spaceDown = true; document.body.classList.add("space"); e.preventDefault(); return; }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); return saveLayout(); }
   if (e.ctrlKey || e.metaKey) { if (e.key === "=" || e.key === "+") { e.preventDefault(); zoomAt(pan.k * 1.25); } if (e.key === "-") { e.preventDefault(); zoomAt(pan.k / 1.25); } if (e.key === "0") { e.preventDefault(); zoomAt(1); } return; }
@@ -147,7 +171,7 @@ addEventListener("blur", () => setTimeout(() => {
   a.blur();
   if (lastFocus?.isConnected) lastFocus.focus({ preventScroll: true }); else window.focus();
 }));
-addEventListener("resize", () => { placePop(); if (presenting >= 0) present(presenting); });
+addEventListener("resize", placePop);
 
 // ---------- live reload ----------
 function connect() {
@@ -159,6 +183,7 @@ function connect() {
     const ev = JSON.parse(m.data);
     if (ev.type === "app") { // the canvas app itself was updated (unsaved moves survive: they're stored)
       if (busy()) { staleApp = true; return renderStale(); }
+      keepPresent?.(); // present mode comes back after the reload, on the same question
       return location.reload();
     }
     const all = ev.files;
