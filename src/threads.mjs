@@ -6,7 +6,7 @@ import { COMMENTS, LAYOUT, editThreads, me, pageDir, pages, readJSON, threadsOf 
 import { watchTree } from "./watch.mjs";
 import { body } from "./server.mjs";
 // ---------- threads ----------
-export const nextId = (threads) => `c${1 + Math.max(0, ...threads.map((t) => +String(t.id).slice(1) || 0))}`;
+export const nextId = (threads) => `c${1 + Math.max(0, ...threads.filter((t) => !isQuestion(t)).map((t) => +String(t.id).slice(1) || 0))}`;
 export const now = () => new Date().toISOString().slice(0, 16).replace("T", " ");
 
 // Stable anchors: tag the commented element in the frame's source with data-cid="<thread id>", so the
@@ -130,18 +130,70 @@ export const queued = (dir) => allThreads(dir).filter((t) => waiting(t) && !clai
 
 // Claims the threads of `list` that are still waiting and unclaimed when the lock is held, and returns them as they
 // are then: another session may have claimed some in the meantime, and new messages may have arrived.
+// An answered question is done once Claude has the answer: it's closed instead of claimed, so it leaves the canvas.
 export function claim(dir, list) {
   const at = new Date().toISOString(), out = [];
   for (const pg of new Set(list.map((t) => t.page))) {
     const ids = new Set(list.filter((t) => t.page === pg).map((t) => t.id));
     editThreads(pageDir(dir, pg), (data) => {
       for (const t of data.threads) if (ids.has(t.id) && waiting(t) && !claimed(t)) {
-        t.working = at; t.seen = t.msgs.length; // seen: what this session was handed
+        if (isQuestion(t)) { t.status = "resolved"; delete t.working; delete t.seen; }
+        else { t.working = at; t.seen = t.msgs.length; } // seen: what this session was handed
         out.push({ ...t, page: pg });
       }
     });
   }
   return out;
+}
+
+// ---------- questions: Claude asks the person ----------
+// A question is a thread Claude starts (kind "question"), pinned on an element like a comment, with ready-made options.
+// The person's answer is a message sent to Claude ({ answer: { options, labels } }), so it reaches Claude through the
+// same queue as comments (`canvas wait`), and claiming it closes the question. Ids are q1, q2… per page; Claude may
+// give its own id too (ext), and asking again with an ext that's still open returns that question instead of a copy.
+export const isQuestion = (t) => t?.kind === "question";
+export const nextQuestionId = (threads) => `q${1 + Math.max(0, ...threads.filter(isQuestion).map((t) => +String(t.id).slice(1) || 0))}`;
+// "Label | description": the description is optional
+export function parseOption(s) {
+  const [label, desc] = String(s).split("|").map((x) => x.trim());
+  return { label, ...(desc && { desc }) };
+}
+// multi: the person may pick several options (none, one or more), not just one
+export function askQuestion(dir, { question, ext, frame, sel, options = [], recommend, show = [], multi = false }) {
+  const body = String(question || "").trim();
+  if (!body) throw new Error("empty question");
+  const opts = options.map((o) => (typeof o === "string" ? parseOption(o) : o)).filter((o) => o?.label);
+  if (recommend != null && !opts[recommend]) throw new Error(`no option ${recommend + 1} to recommend`);
+  return editThreads(dir, (data) => {
+    const had = ext && data.threads.find((t) => isQuestion(t) && t.ext === ext && t.status === "open");
+    if (had) return { ...had, existing: true };
+    const t = {
+      id: nextQuestionId(data.threads), kind: "question", ...(ext && { ext }), frame: frame || null, sel: sel || null,
+      x: 16, y: 16, ex: 0.5, ey: 0.5, status: "open", options: opts, ...(multi && { multi: true }), ...(recommend != null && { recommend }), ...(show.length && { show }),
+      msgs: [{ by: "Claude", at: now(), body }],
+    };
+    data.threads.push(t);
+    return t;
+  });
+}
+// The person's answers, several at once (present mode sends them together, so Claude is woken once):
+// [{ id, options: [indexes picked], note }], or { id, skipped: true } when the person passes: Claude decides. Answering again before Claude has it adds a newer answer: it counts.
+export function answerQuestions(dir, answers, by) {
+  if (!Array.isArray(answers) || !answers.length) throw new Error("no answers");
+  return editThreads(dir, (data) => answers.map(({ id, options = [], note, skipped }) => {
+    const t = data.threads.find((x) => x.id === id);
+    if (!isQuestion(t)) throw new Error(`no question ${id}`);
+    if (t.status !== "open") throw new Error(`question ${id} is already answered`);
+    const picked = [...new Set((Array.isArray(options) ? options : [options]).map(Number))].sort((a, b) => a - b);
+    const bad = picked.find((i) => !t.options?.[i]);
+    if (bad !== undefined) throw new Error(`question ${id} has no option ${bad + 1}`);
+    if (picked.length > 1 && !t.multi) throw new Error(`question ${id} takes one option`);
+    const text = String(note || "").trim();
+    if (skipped && !picked.length && !text) { t.msgs.push({ by: by || me(), at: now(), body: "", skipped: true, claude: true }); return t; }
+    if (!picked.length && !text) throw new Error(`pick an option or write an answer for ${id}`);
+    t.msgs.push({ by: by || me(), at: now(), body: text, ...(picked.length && { answer: { options: picked, labels: picked.map((i) => t.options[i].label) } }), claude: true });
+    return t;
+  }));
 }
 
 // Claude's answer to a thread. Someone may have replied while Claude was working on it: then the answer goes before

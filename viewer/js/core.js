@@ -3,7 +3,7 @@ const $ = (s) => document.querySelector(s);
 const view = $("#view"), world = $("#world"), framesEl = $("#frames"), pinsEl = $("#pins"), hoverEl = $("#hover"), pop = $("#pop");
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
-let NAME = "canvas", ME = "me", CANVAS_ID = "", ASSETS = "";
+let NAME = "canvas", ME = "me", CANVAS_ID = "", ASSETS = "", BASE_TITLE = "Canvas";
 let dirty = new Map(); // file -> unsaved { x, y } and/or { w, h }
 let frames = new Map(); // file -> { ...frame, el, iframe }
 let threads = [];
@@ -40,7 +40,8 @@ async function loadState() {
   CANVAS_ID = s.id || ""; ASSETS = s.assets || "";
   if (!dirty.size) { try { dirty = new Map(JSON.parse(localStorage.getItem(dirtyKey())) || []); } catch { dirty = new Map(); } }
   const pg = PAGES.find((x) => x.id === PAGE) || PAGES[0];
-  document.title = `${pg.name} · ${s.name}`;
+  BASE_TITLE = `${pg.name} · ${s.name}`;
+  document.title = BASE_TITLE;
   $("#pageName").textContent = pg.name;
   SECTIONS = s.sections || [];
   renderSections(SECTIONS);
@@ -65,14 +66,16 @@ function setThreads(list) {
   const working = new Set(list.filter((t) => queueState(t) === "working").map((t) => t.id));
   if (seenClaude) {
     const fresh = list.filter((t) => counts.get(t.id) > (seenClaude.get(t.id) || 0));
+    const asked = fresh.filter((t) => t.kind === "question" && !seenClaude.has(t.id)), replied = fresh.filter((t) => !asked.includes(t));
     const picked = [...working].filter((id) => !seenWorking.has(id));
-    if (fresh.length) Pill.toast(fresh.length === 1 ? `Claude replied on #${num(fresh[0])}` : `Claude replied on ${fresh.length} threads`);
+    if (asked.length) Pill.toast(asked.length === 1 ? `Claude asks: ${asked[0].msgs[0].body}` : `Claude asks ${asked.length} questions`);
+    else if (replied.length) Pill.toast(replied.length === 1 ? `Claude replied on #${num(replied[0])}` : `Claude replied on ${replied.length} threads`);
     else if (picked.length) Pill.toast(picked.length === 1 ? `Claude picked up #${String(picked[0]).replace(/^c/, "")}` : `Claude picked up ${picked.length} comments`);
   }
   seenClaude = counts; seenWorking = working;
   threads = list;
   if (openThread && !threads.find((t) => t.id === openThread)) openThread = null;
-  renderPins(); renderPanel(); renderPop();
+  renderPins(); renderPanel(); renderPop(); renderQuestions();
 }
 
 // ---------- motion ----------
@@ -128,9 +131,10 @@ function zoomAt(k, sx = mouse?.x ?? innerWidth / 2, sy = mouse?.y ?? innerHeight
   pan.k = k;
   apply();
 }
-function fitRect(r, max = 1) {
-  const k = Math.min((innerWidth - 160) / r.w, (innerHeight - 180) / r.h, max);
-  pan = { k, x: (innerWidth - r.w * k) / 2 - r.x * k, y: (innerHeight - r.h * k) / 2 - r.y * k + 10 };
+// right: px on the right that something covers (present mode's sidebar)
+function fitRect(r, max = 1, right = 0) {
+  const w = innerWidth - right, k = Math.min((w - 160) / r.w, (innerHeight - 180) / r.h, max);
+  pan = { k, x: (w - r.w * k) / 2 - r.x * k, y: (innerHeight - r.h * k) / 2 - r.y * k + 10 };
   apply();
 }
 function fitAll() {

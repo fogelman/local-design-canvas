@@ -1,6 +1,6 @@
 ---
 name: canvas
-description: Offline design canvas, where each *.html file in a folder is a live frame with pinned comment threads. Use when the user asks to design or mock up screens on "the canvas", to "check/answer/resolve canvas comments", or mentions canvas.json / comments.json in a folder.
+description: Offline design canvas, where each *.html file in a folder is a live frame with pinned comment threads. Use when the user asks to design or mock up screens on "the canvas", to "check/answer/resolve canvas comments", or mentions canvas.json / comments.json in a folder. Also use it to ask the user a design decision while working on a canvas (`canvas ask`), instead of asking in the terminal.
 ---
 
 # Canvas
@@ -58,6 +58,24 @@ A canvas reads like a storyboard: **one row per flow or section, with a title ab
 ## Applying a comment everywhere it applies
 
 A comment pinned on one element usually states a rule ("too many fields on one line", "use a select here", "this needs more spacing"). Fix the pinned element, then look for the same pattern on every other frame and page of the canvas, and in shared CSS and components, and fix those too. In the reply, say where else you applied it.
+
+## Asking the person (`canvas ask`)
+
+When you need a decision while working on a canvas (which variant, where an action goes, a name, or anything else about the work), ask on the canvas instead of in the terminal. The person answers there, in the "Claude has N questions" pill, on a pin, or in present mode's sidebar.
+
+```
+canvas ask "Where should Assign go?" --id assign-placement --on ticket.html#c2 \
+  --option "In the … menu | Reply stays the only primary button" --option "Next to Reply" --recommend 1 --open --dir <dir>
+```
+- `--id` is your own id for the question (short, stable, kebab-case). Asking again with an id that's still open returns that question instead of a copy. The command prints the canvas's id (`q4`, or `checkout/q4` on another page) and a link to it: `…/?id=q4&external-id=assign-placement`. Give the person that link, or add `--open` to send their browser there (`--present` opens it in present mode).
+- `--on <frame>[#<data-cid>]` pins it on that screen, on the element when you name its `data-cid` (`--sel <css>` for another element). Leave it off when the question isn't about one screen: it then has no pin.
+- `--option "Label | description"`, repeated: ready-made answers (the description is optional). Always give options when the answer is a choice; the person can still write their own, or pick nothing and write. `--recommend N` marks your pick. `--multi` lets them pick any number of options (checkboxes): use it when several can apply ("which columns", "which states to cover").
+- For a visual choice, draw the variants as screens and name them with `--show a.html,b.html` (also for desktop and mobile of one screen): present mode shows them side by side on one slide, live, wherever they sit on the canvas. Draw variants only when the choice is visual: plain options cost far less.
+- Ask several questions in a row, then stop: the person answers them together in present mode (one at a time, then a review and Submit), and the answers arrive as one batch.
+- The link needs the canvas served: if `ask` says it isn't open, start it with `canvas open <dir> --no-open` in the background and ask again with the same `--id` to get the link.
+- Then say it in the terminal too, in one line with the link ("2 questions on the canvas: <link>"), since the person may be looking there.
+
+The answer comes like a comment: through `canvas wait` (watching) or `canvas comments`, as `q4 · assign-placement answered on ticket.html: In the … menu` (several picks are joined with commas), with `question:` and the person's `note:` under it. A question the person skipped arrives as `q4 · … skipped: no answer, decide yourself`: make the call yourself, and say which in your next message. Getting it closes the question, so there's nothing to reply or resolve. Without watching, start `canvas wait --dir <dir>` in the background after asking, so the answer wakes you. If the person answers in the terminal instead, close the question with `canvas reply q4 "<their answer>" --resolve --dir <dir>`.
 
 ## Starting it for the user (setup)
 

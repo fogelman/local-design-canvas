@@ -557,3 +557,167 @@ test("a link to an element or a thread fits its frame, marks the element and ope
   await page.evaluate(() => { select(null); unmark(); fitRect(frames.get("inbox.html"), 1); });
   assert.deepEqual(errors, []);
 });
+
+// ---------- Claude's questions ----------
+const commentsJson = () => JSON.parse(fs.readFileSync(path.join(dir, "comments.json"), "utf8"));
+const question = (id) => commentsJson().threads.find((t) => t.id === id);
+
+test("a question from `canvas ask`: ? pin, the pill, the card; the answer reaches Claude and closes it", { skip }, async () => {
+  await page.evaluate(() => { closePop(); setTool("move"); fitRect(frames.get("inbox.html"), 1); });
+  const r = canvas(["ask", "Which badge colour for Urgent?", "--id", "badge-colour", "--on", "inbox.html", "--option", "Red | As today", "--option", "Orange | Softer", "--recommend", "1", "--dir", dir]);
+  assert.match(r.out, /^(q\d+) asked on inbox\.html \(external id: badge-colour\)$/m);
+  assert.match(r.out, /http:\/\/localhost:\d+\/\?id=q\d+&external-id=badge-colour/, "the served canvas gives a link");
+  const id = r.out.match(/^(q\d+)/)[1];
+  await page.waitForSelector(`.pin.q[data-id="${id}"]`);
+  assert.equal(await page.textContent(`.pin.q[data-id="${id}"]`), "?");
+  await page.waitForSelector("#asks:not([hidden])");
+  assert.match(await page.textContent("#asks .t"), /Claude has a question/);
+  assert.match(await page.title(), /^\(1\) Claude asks/);
+
+  await page.click("#asks [data-a='show']");
+  await page.waitForSelector("#pop[data-kind='question']");
+  assert.match(await page.textContent("#pop .qtext"), /Which badge colour/);
+  assert.equal(await page.locator("#pop .opt").count(), 2);
+  assert.match(await page.textContent("#pop .opt:first-child"), /Recommended/);
+  assert.ok(await page.isDisabled("#pop [data-q='send']"), "nothing picked: nothing to send");
+  await page.keyboard.press("2");
+  await page.waitForSelector("#pop .opt.on[data-o='1']");
+  await page.keyboard.press("2"); // again: unpicked
+  await page.waitForSelector("#pop .opt.on", { state: "detached" });
+  assert.ok(await page.isDisabled("#pop [data-q='send']"));
+  await page.click("#pop .opt[data-o='1']");
+  await page.fill("#pop .qnote", "and lighter");
+  await page.click("#pop [data-q='send']");
+  await page.waitForFunction((id) => !document.querySelector(`#pop[data-kind='question']:not([hidden])`) && threads.find((t) => t.id === id)?.msgs.at(-1)?.claude, id);
+  assert.deepEqual(question(id).msgs.at(-1).answer, { options: [1], labels: ["Orange"] });
+  assert.equal(question(id).msgs.at(-1).body, "and lighter");
+  await page.waitForSelector("#asks", { state: "hidden" });
+
+  const out = canvas(["comments", "--dir", dir]).out; // Claude reads it…
+  assert.match(out, new RegExp(`^${id} · badge-colour answered on inbox\\.html: Orange$`, "m"));
+  await page.waitForSelector(`.pin.q[data-id="${id}"]`, { state: "detached" }); // …and it leaves the canvas
+  assert.equal(question(id).status, "resolved");
+  assert.deepEqual(errors, []);
+});
+
+test("present mode is the canvas without its toolbars: the wheel pans over a screen, questions in a sidebar with Skip, Next and Submit", { skip }, async () => {
+  const ask = (...a) => canvas(["ask", ...a, "--dir", dir]).out.match(/^q\d+/m)[0];
+  const a = ask("Which inbox for phones?", "--show", "inbox.html,inbox-mobile.html", "--option", "Desktop layout", "--option", "Mobile layout | One column");
+  const b = ask("Which columns?", "--multi", "--option", "Status", "--option", "Owner", "--option", "Due");
+  const c = ask("Call it Inbox or Tickets?", "--on", "ticket.html", "--option", "Inbox", "--option", "Tickets");
+  await page.waitForFunction((c) => threads.some((t) => t.id === c), c);
+  await page.waitForSelector(`.pin.q[data-id="${c}"]`);
+  assert.equal(await page.locator(`.pin[data-id="${b}"]`).count(), 0, "a question about no screen has no pin");
+
+  // P presents the screen: the canvas, live, without its toolbars; the questions wait behind a dot
+  await page.evaluate(() => { closePop(); setTool("move"); select("ticket.html"); });
+  const before = await page.evaluate(() => ({ ...pan }));
+  await page.keyboard.press("p");
+  await page.waitForSelector("body.presenting #present:not([hidden])");
+  await page.waitForFunction(() => frames.get("ticket.html").el.classList.contains("loaded"));
+  assert.ok(await page.isHidden("#left") && await page.isHidden("#right") && await page.isHidden(`.pin[data-id="${c}"]`));
+  assert.ok(await page.isHidden('.frame[data-file="inbox.html"]') && await page.isHidden("#sections"), "a slide: only the screen presented");
+  assert.ok(await page.isHidden("#present .pside"));
+  assert.ok(await page.isVisible("#present .bar [data-p='side'].waiting"), "a dot: questions are waiting");
+
+  // the wheel over a screen that doesn't scroll pans the canvas; Ctrl+wheel zooms
+  const box = await page.locator('.frame[data-file="ticket.html"] .box').boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  const y0 = await page.evaluate(() => pan.y);
+  await page.mouse.wheel(0, 120);
+  await page.waitForFunction((y0) => pan.y < y0 - 50, y0);
+
+  await page.keyboard.press("q");
+  await page.waitForSelector("#present .pside:not([hidden])");
+  assert.match(await page.textContent("#present .pcount"), /^1 of 3$/);
+  assert.match(await page.textContent("#present .pq .qtext"), /Which inbox for phones/);
+  assert.deepEqual(await page.evaluate(() => PV.files), ["inbox.html", "inbox-mobile.html"], "the screens it shows, fitted");
+  assert.ok(await page.isHidden('.frame[data-file="ticket.html"]'));
+  const [l, r] = await Promise.all(["inbox.html", "inbox-mobile.html"].map((f) => page.locator(`.frame[data-file="${f}"] .box`).boundingBox()));
+  assert.ok(Math.abs(l.y - r.y) < 1 && r.x > l.x + l.width, `side by side: ${JSON.stringify([l, r])}`);
+  const next = "#present [data-p='qnext']";
+  assert.equal(await page.textContent(next), "Next");
+  assert.ok(await page.isDisabled(next), "no answer yet: Skip, not Next");
+  assert.ok(await page.isHidden("#present [data-p='qback']"), "nothing before the first");
+  await page.keyboard.press("2");
+  await page.waitForSelector("#present .opt.on[data-o='1']");
+  await page.click("#present .opt[data-o='1']"); // again: unpicked
+  await page.waitForSelector("#present .opt.on", { state: "detached" });
+  await page.keyboard.press("2");
+  await page.click(next);
+
+  // multiple choice
+  assert.match(await page.textContent("#present .pq .qtext"), /Which columns/);
+  assert.match(await page.textContent("#present .qhint"), /Pick any/);
+  await page.click("#present .opt[data-o='2']");
+  await page.click("#present .opt[data-o='0']");
+  assert.equal(await page.locator("#present .opt.on").count(), 2);
+  await page.click("#present [data-p='qback']"); // back: the answer there is kept
+  assert.match(await page.textContent("#present .pq .qtext"), /Which inbox for phones/);
+  await page.waitForSelector("#present .opt.on[data-o='1']");
+  await page.click(next);
+  await page.click(next);
+
+  // the last leads to a review: every answer, the skipped one marked, and the only Submit
+  assert.match(await page.textContent("#present .pq .qtext"), /Call it Inbox or Tickets/);
+  assert.equal(await page.textContent(next), "Review");
+  await page.click("#present [data-p='qskip']");
+  await page.waitForSelector("#present .qrev");
+  assert.equal(await page.locator("#present .qri").count(), 3);
+  assert.match(await page.textContent(`#present .qri[data-go="${b}"] .od`), /^Status, Due$/);
+  assert.match(await page.textContent(`#present .qri[data-go="${c}"] .od`), /^Skipped$/);
+  assert.ok(await page.isHidden("#present [data-p='qskip']"));
+  await page.click(`#present .qri[data-go="${a}"]`); // back to one, and to the review again
+  assert.match(await page.textContent("#present .pq .qtext"), /Which inbox for phones/);
+  await page.keyboard.press("ArrowRight"); await page.keyboard.press("ArrowRight"); await page.keyboard.press("ArrowRight");
+  await page.waitForSelector("#present .qrev");
+  assert.equal(await page.textContent(next), "Submit");
+  assert.equal(question(a).msgs.length, 1, "nothing is sent before Submit");
+  await page.click(next);
+  await page.waitForFunction(([a, b]) => [a, b].every((id) => threads.find((t) => t.id === id)?.msgs.at(-1)?.claude), [a, b]);
+  assert.deepEqual(question(a).msgs.at(-1).answer, { options: [1], labels: ["Mobile layout"] });
+  assert.deepEqual(question(b).msgs.at(-1).answer, { options: [0, 2], labels: ["Status", "Due"] });
+  assert.equal(question(c).msgs.at(-1).skipped, true, "skipped: Claude decides");
+  await page.waitForSelector("#present .pq .empty"); // the sidebar stays open (only ✕ closes it)
+  assert.ok(await page.isVisible("#present .pside"));
+
+  // Exit: the canvas comes back as it was
+  await page.click("#present .pexit");
+  await page.waitForSelector("#present", { state: "hidden" });
+  assert.ok(!(await page.evaluate(() => document.body.classList.contains("presenting"))));
+  assert.deepEqual(await page.evaluate(() => ({ ...pan })), before);
+  assert.ok(await page.isVisible('.frame[data-file="inbox.html"]') && !(await page.evaluate(() => frames.get("inbox-mobile.html").el.style.transform)), "the canvas as it was");
+  assert.equal(await page.evaluate(() => tool), "move");
+  const out = canvas(["comments", "--dir", dir]).out;
+  assert.match(out, new RegExp(`^${a} answered: Mobile layout$`, "m"));
+  assert.match(out, new RegExp(`^${b} answered: Status, Due$`, "m"));
+  assert.match(out, new RegExp(`^${c} skipped on ticket\\.html: no answer, decide yourself$`, "m"));
+  assert.deepEqual(errors, []);
+});
+
+test("a link to a question opens it: ?id= or ?external-id=, &present=1 in present mode; an answered one says so", { skip }, async () => {
+  const id = canvas(["ask", "Keep the stats row?", "--id", "stats-row", "--on", "inbox.html", "--option", "Yes", "--option", "No", "--dir", dir]).out.match(/^q\d+/m)[0];
+  await page.goto(`${server.url}?external-id=stats-row`);
+  await page.waitForSelector("#pop[data-kind='question']");
+  assert.match(await page.textContent("#pop .qtext"), /Keep the stats row/);
+  assert.ok(!(await page.evaluate(() => location.search)), "the link is used once: a reload doesn't reopen it");
+
+  const free = canvas(["ask", "Anything else?", "--id", "free", "--dir", dir]).out.match(/^q\d+/m)[0];
+  await page.goto(`${server.url}?id=${free}&present=1`);
+  await page.waitForSelector("#present:not([hidden]) .pside:not([hidden])");
+  assert.equal((await page.evaluate(() => PV.files)).length, 1, "a question about no screen: the nearest screen, not an empty slide");
+  await page.waitForSelector(".frame.pres", { state: "visible" });
+  await page.keyboard.press("Escape");
+  canvas(["reply", free, "no", "--resolve", "--dir", dir]);
+  await page.goto(`${server.url}?id=${id}&present=1`);
+  await page.waitForSelector("#present:not([hidden]) .pside:not([hidden])");
+  assert.deepEqual(await page.evaluate(() => PV.files), ["inbox.html"]);
+  await page.keyboard.press("Escape");
+  await page.waitForSelector("#present", { state: "hidden" });
+
+  await page.evaluate(() => closePop());
+  canvas(["reply", id, "Answered in the terminal", "--resolve", "--dir", dir]);
+  await page.goto(`${server.url}?id=${id}`);
+  await page.waitForFunction(() => /already has the answer/.test(document.querySelector(".spill-host")?.textContent || ""));
+  assert.deepEqual(errors, []);
+});

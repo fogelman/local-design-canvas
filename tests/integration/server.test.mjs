@@ -104,6 +104,21 @@ test("replying reopens a resolved thread; sent to Claude, it's back in Claude's 
   await post(`/_api/threads/${t.id}/delete`, {});
 });
 
+test("answers: several at once, each a message sent to Claude; wrong ones change nothing", async () => {
+  canvas(["ask", "Which header?", "--option", "Tabs", "--option", "Cards", "--dir", dir]);
+  canvas(["ask", "Anything else?", "--dir", dir]);
+  const ids = (await (await get("/_api/state")).json()).threads.filter((t) => t.kind === "question").map((t) => t.id);
+  assert.deepEqual(ids, ["q1", "q2"]);
+  const bad = await post("/_api/answers", { by: "Ana", answers: [{ id: "q1", options: [0] }, { id: "q2" }] });
+  assert.match(bad.error, /pick an option or write an answer for q2/);
+  let threads = (await (await get("/_api/state")).json()).threads;
+  assert.equal(threads.find((t) => t.id === "q1").msgs.length, 1, "nothing saved when one answer is wrong");
+  const ok = await post("/_api/answers", { by: "Ana", answers: [{ id: "q1", options: [1] }, { id: "q2", note: "no" }] });
+  assert.deepEqual(ok.map((t) => t.msgs.at(-1).claude), [true, true]);
+  assert.deepEqual(ok[0].msgs.at(-1).answer, { options: [1], labels: ["Cards"] });
+  assert.match(canvas(["comments", "--dir", dir]).out, /q1 answered: Cards/);
+});
+
 test("layout saves positions in a batch", async () => {
   const r = await fetch(server.url + "_api/layout", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ frames: { "inbox.html": { x: 40.4, y: 80 } } }) });
   assert.equal(r.status, 200);

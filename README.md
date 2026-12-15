@@ -46,6 +46,8 @@ Then, in a Claude Code session inside your project:
 
 ![Claude's reply in the thread](assets/claude-reply.png)
 
+**Claude asks you, on the canvas.** When Claude needs a decision (which variant, where a button goes, a name), it asks on the canvas instead of in the terminal: a **Claude has N questions** pill at the top, and an orange **?** pin when the question is about a screen. Questions come with ready-made options (one, or any number for multiple choice; click a pick again to clear it) and room for your own answer. Answer on the card (1–9 pick, Enter sends), or press **Present** to go through them one at a time in the sidebar, with **Skip**, **Next** and **Submit** on the last. Skipped questions stay for later. Claude gets them in one batch, and answered questions leave the canvas. Claude gives each question its own id and gets back a link to it (`?id=q4` or `?external-id=…`), so it can send your browser straight there.
+
 **Watch mode (optional).** The first time a session opens a canvas, Claude asks whether to answer comments automatically. If you say yes, it waits in the background at no cost and picks up comments as you send them, a few seconds after the last one. Threads show **Queued for Claude**, then **Claude is working…**, then the reply.
 
 ## Components
@@ -83,6 +85,7 @@ Start the file with a one-line `<!-- usage -->` comment, so `canvas ds` can list
 | `canvas new <name> [WxH]` | Create a screen (for example `canvas new inbox-mobile 390x844`) |
 | `canvas comments [--open\|--all]` | Threads waiting for Claude (default), all open threads, or everything |
 | `canvas reply <id> "text" [--image f.png] [--resolve]` | Answer a thread, optionally with images |
+| `canvas ask "question" [--id x] [--on f.html#c2] [--option "Label \| description"]… [--multi] [--recommend N] [--show a.html,b.html] [--open] [--present]` | Ask the person on the canvas (Claude runs this). Prints the question's id and its link; the answer arrives through `canvas wait` or `canvas comments` |
 | `canvas resolve <id>` · `canvas reopen <id>` | Close or reopen a thread |
 | `canvas watch on\|off` | Should Claude answer comments as they arrive? |
 | `canvas wait` | Wait until comments are sent to Claude, then print them (Claude runs this in the background) |
@@ -99,7 +102,7 @@ Add `--dir <canvas>` when you're not inside the canvas folder.
 | H, or hold Space | Pan |
 | C | Comment on any element |
 | I | Use the live screen: click, type, scroll. Links to other screens fly you there |
-| P | Present full screen. ← → steps through screens and follows links between them |
+| P | Present: the canvas without its toolbars, screens live. ← → steps through screens and links go to the screen they name; zoom and pan as on the canvas (the wheel scrolls a page, then pans); Q opens Claude's questions; Esc or ✕ Exit (top left) goes back to where you were |
 | Scroll · Ctrl+scroll (or pinch), + / − | Pan · zoom around the mouse: the point under it stays in place |
 | Shift+1 · Shift+0 · Shift+2 | Fit everything · 100% · the selected screen |
 | R | Apply waiting updates (see below) |
