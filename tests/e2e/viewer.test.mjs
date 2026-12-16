@@ -644,7 +644,8 @@ test("present mode is the canvas without its toolbars: the wheel pans over a scr
   await page.click("#present .opt[data-o='1']"); // again: unpicked
   await page.waitForSelector("#present .opt.on", { state: "detached" });
   await page.keyboard.press("2");
-  await page.click(next);
+  await page.click("#present .qnote"); // typing the note: Enter is a new line, Ctrl+Enter goes on
+  await page.keyboard.press("Control+Enter");
 
   // multiple choice
   assert.match(await page.textContent("#present .pq .qtext"), /Which columns/);

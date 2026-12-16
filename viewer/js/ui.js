@@ -387,6 +387,7 @@ function frameForHref(href) {
 }
 // Present-mode keys, from the window or from inside a screen. True when it used the key.
 function presentKeys(e) {
+  if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && questionKeys?.(e)) { e.preventDefault(); return true; } // Next, even while typing a note
   if (e.target?.matches?.("textarea, input, select, [contenteditable], [contenteditable] *")) { // typing: only Esc, to stop typing
     if (e.key === "Escape") { e.target.blur(); e.preventDefault(); return true; }
     return false;
