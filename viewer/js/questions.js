@@ -270,9 +270,11 @@ function questionAction(a) {
   if (a === "qnext") nextQuestion();
 }
 // present-mode keys (ui.js asks first): Q opens or closes the questions; with them open, 1–9 pick (again: unpick),
-// ← → go back and forth, Enter is Next (Review, Submit)
+// ← → go back and forth, Enter is Next (Review, Submit). Ctrl/⌘+Enter is Next too, also while typing the note
+// (where Enter is a new line) or with a button focused.
 function questionKeys(e) {
   const k = e.key.toLowerCase();
+  if (k === "enter" && (e.ctrlKey || e.metaKey)) { if (!PV.side || !currentQ) return false; nextQuestion(); return true; }
   if (k === "q" && sideList().length + (PV.side ? 1 : 0)) { questionAction("side"); return true; }
   if (!PV.side || !currentQ) return false;
   if (/^[1-9]$/.test(k)) { togglePick(threads.find((x) => x.id === currentQ), +k - 1); renderPresentChrome(); return true; }
